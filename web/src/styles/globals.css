@@ -458,7 +458,7 @@ html[data-theme='light'] .cat-drawer-container .pagination {
 .mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }.mode-switch button { padding: 11px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); background: rgba(255,255,255,.025); cursor: pointer; text-align: left; }.mode-switch button.active { border-color: color-mix(in srgb, var(--gold) 30%, transparent); background: var(--gold-soft); }.mode-switch strong, .mode-switch small { display: block; }.mode-switch small { margin-top: 3px; color: var(--weak); font-size: 9px; }
 
 /* ---- 更新日志弹窗（点击顶栏版本号打开） ---- */
-.changelog-card { width: min(760px, 100%); }
+.changelog-card { display: flex; flex-direction: column; width: min(760px, 100%); overflow: visible; }
 .changelog-card > header { gap: 10px; }
 .cl-scope { position: relative; margin-left: auto; }
 .cl-scope-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted); background: rgba(255,255,255,.03); cursor: pointer; font-size: 12px; font-weight: 600; transition: .15s ease; }
@@ -471,7 +471,7 @@ html[data-theme='light'] .cat-drawer-container .pagination {
 .cl-scope-item .cl-scope-check { width: 14px; flex-shrink: 0; font-weight: 700; }
 .cl-scope-item .cl-scope-date { color: var(--weak); font-size: 10px; font-variant-numeric: tabular-nums; }
 .cl-scope-divider { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .08); }
-.cl-list { display: grid; gap: 20px; margin-top: 4px; }
+.cl-list { display: grid; gap: 20px; margin-top: 4px; overflow-y: auto; min-height: 0; }
 .cl-entry { padding-bottom: 18px; border-bottom: 1px solid rgba(255,255,255,.05); }
 .cl-entry:last-child { padding-bottom: 0; border-bottom: 0; }
 .cl-entry-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
