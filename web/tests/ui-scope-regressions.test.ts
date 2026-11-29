@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import standardCatalog from '../src/catalog/catalog.std.json';
-import { groupMapsByLevel } from '../src/catalog';
+import originCatalog from '../src/catalog/catalog.origin.json';
+import {
+  buildCurrentSeasonProtection,
+  getCurrentSeasonEquipLevelThreshold,
+  getLegacyMaps,
+  groupMapsByLevel,
+  isProtectedByUncheckedCurrentSeason,
+} from '../src/catalog';
 import { sourceKey } from '../src/ui/LootForgeApp';
 import type { CatalogSnapshot, Workspace } from '../src/domain/types';
 import { createInitialWorkspace } from '../src/domain/state';
@@ -167,6 +174,84 @@ describe('v1.2.2 UI Regressions & Scope Interactions', () => {
 
       expect(updatedWorkspace.selectedMapIds).not.toContain(CUSTOM_SCOPE_ID);
       expect(updatedWorkspace.selectedMapIds).toEqual(legacyMapIds);
+    });
+  });
+
+  describe('v1.6.9 Unchecked Current Season & Wulin Tongjian Protection', () => {
+    const originSnapshot = originCatalog as unknown as CatalogSnapshot;
+
+    it('dynamically derives current season 10N equip level threshold for std (965) and origin (1750)', () => {
+      expect(getCurrentSeasonEquipLevelThreshold(snapshot.maps, snapshot.items, 'std')).toBe(965);
+      expect(getCurrentSeasonEquipLevelThreshold(originSnapshot.maps, originSnapshot.items, 'origin')).toBe(1750);
+    });
+
+    it('protects all 965-level Wulin Tongjian equips and Luoyang treasure chests when only legacy maps are selected', () => {
+      const legacyMaps = getLegacyMaps(snapshot.maps, 'std');
+      const selectedMaps = new Set<number>([CUSTOM_SCOPE_ID, ...legacyMaps.map((m) => m.mapId)]);
+      const selectedBosses = new Set<string>();
+      const protection = buildCurrentSeasonProtection(snapshot.maps, snapshot.items, 'std', selectedMaps, selectedBosses);
+
+      expect(protection.protectedEquipLevelThreshold).toBe(965);
+
+      const byName = new Map(snapshot.items.map((item) => [item.name, item]));
+      // 1. 与 10 人洛阳之战同名的武林通鉴 965 装备必须受保护
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('万槊枪')!, protection)).toBe(true);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('凌踪冠')!, protection)).toBe(true);
+      // 2. 仅挂在老 10 人本 / 原野奇踪、未挂在洛阳之战的 965 装备也必须受品级保护
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('凌踪坠')!, protection)).toBe(true);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('寻踪觅宝·云徊剑')!, protection)).toBe(true);
+      // 3. 3 个无品级字段的洛阳探幽宝藏必须受同名保护
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('探幽宝藏·武器·洛阳')!, protection)).toBe(true);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('探幽宝藏·防具·洛阳')!, protection)).toBe(true);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('探幽宝藏·首饰·洛阳')!, protection)).toBe(true);
+
+      // 4. 全部老本中品级 >= 965 的装备应全部被拦截，0 漏网
+      const leaked965 = snapshot.items.filter(
+        (item) =>
+          item.category === 'equipment'
+          && (item.itemLevelMax ?? 0) >= 965
+          && item.sources.some((s) => selectedMaps.has(s.mapId))
+          && !isProtectedByUncheckedCurrentSeason(item, protection),
+      );
+      expect(leaked965).toHaveLength(0);
+
+      // 5. 历史 700 品及以下老装备不被误伤
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('一剑边城')!, protection)).toBe(false);
+    });
+
+    it('allows current-season items to export normally once their current-season map is explicitly checked', () => {
+      const legacyMaps = getLegacyMaps(snapshot.maps, 'std');
+      const luoyang10N = snapshot.maps.find((m) => m.name === '洛阳之战' && m.difficulty === '10人普通')!;
+      const luoyang25N = snapshot.maps.find((m) => m.name === '洛阳之战' && m.difficulty === '25人普通')!;
+      const byName = new Map(snapshot.items.map((item) => [item.name, item]));
+
+      // 仅勾选 25 人普通洛阳之战 + 老本（不勾 10 人普通）：25 人 1110 装放行，10 人/武林通鉴 965 装与洛阳宝箱继续保护
+      const mapsWith25N = new Set<number>([...legacyMaps.map((m) => m.mapId), luoyang25N.mapId]);
+      const prot25N = buildCurrentSeasonProtection(snapshot.maps, snapshot.items, 'std', mapsWith25N, new Set());
+      expect(prot25N.protectedEquipLevelThreshold).toBe(965);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('临塔棍')!, prot25N)).toBe(false);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('万槊枪')!, prot25N)).toBe(true);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('凌踪坠')!, prot25N)).toBe(true);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('探幽宝藏·武器·洛阳')!, prot25N)).toBe(true);
+
+      // 勾选 10 人普通洛阳之战 + 老本：965 装与洛阳探幽宝藏正常放行
+      const mapsWith10N = new Set<number>([...legacyMaps.map((m) => m.mapId), luoyang10N.mapId]);
+      const prot10N = buildCurrentSeasonProtection(snapshot.maps, snapshot.items, 'std', mapsWith10N, new Set());
+      expect(prot10N.protectedEquipLevelThreshold).toBeNull();
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('万槊枪')!, prot10N)).toBe(false);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('凌踪坠')!, prot10N)).toBe(false);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('探幽宝藏·武器·洛阳')!, prot10N)).toBe(false);
+    });
+
+    it('protects origin high-level legacy-hosted current gear without false positives on <= 1270 legacy gear', () => {
+      const legacyOriginMaps = getLegacyMaps(originSnapshot.maps, 'origin');
+      const selectedMaps = new Set<number>(legacyOriginMaps.map((m) => m.mapId));
+      const protection = buildCurrentSeasonProtection(originSnapshot.maps, originSnapshot.items, 'origin', selectedMaps, new Set());
+
+      expect(protection.protectedEquipLevelThreshold).toBe(1750);
+      const byName = new Map(originSnapshot.items.map((item) => [item.name, item]));
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('飞剑决云·玄照头饰')!, protection)).toBe(true);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('一声谯门')!, protection)).toBe(false);
     });
   });
 });

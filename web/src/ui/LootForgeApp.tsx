@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildCatalogItems,
+  buildCurrentSeasonProtection,
   catalogSnapshot,
   getCurrentSeasonGroup,
   getLegacyEquipment,
   getLegacyMaps,
   groupMapsByDifficulty,
   groupMapsByLevel,
+  isProtectedByUncheckedCurrentSeason,
   loadCatalogSnapshot,
 } from '../catalog';
 import { buildExportBatch } from '../config/exporter';
@@ -423,12 +425,22 @@ export function LootForgeApp() {
     return allItems.filter((item) => item.isCustom || item.customOverride || item.historical).length;
   }, [allItems]);
 
+  const currentSeasonProtection = useMemo(
+    () => buildCurrentSeasonProtection(activeSnapshot.maps, activeCatalogItems, client, selectedMaps, selectedBosses),
+    [activeSnapshot.maps, activeCatalogItems, client, selectedMaps, selectedBosses],
+  );
+
+  const sourceMatchesRawSelectedMaps = (item: ViewItem): boolean => {
+    return item.sources.some((source) => selectedMaps.has(source.mapId) || selectedBosses.has(`${source.mapId}:${encodeURIComponent(source.bossName)}`));
+  };
+
   const sourceMatchesExportScope = (item: ViewItem): boolean => {
     const isCustomItem = Boolean(item.isCustom || item.customOverride || item.historical);
     if (!hasScope) return isCustomItem;
     const matchesCustom = selectedMaps.has(CUSTOM_SCOPE_ID) && isCustomItem;
-    const matchesSource = item.sources.some((source) => selectedMaps.has(source.mapId) || selectedBosses.has(`${source.mapId}:${encodeURIComponent(source.bossName)}`));
-    return matchesCustom || matchesSource;
+    if (matchesCustom) return true;
+    if (!sourceMatchesRawSelectedMaps(item)) return false;
+    return !isProtectedByUncheckedCurrentSeason(item, currentSeasonProtection);
   };
 
   const sourceMatchesViewScope = (item: ViewItem): boolean => {
@@ -463,12 +475,12 @@ export function LootForgeApp() {
     }
     return CATEGORY_ORDER.filter((category) => counts[category] > 0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allItems, hasScope, selectedMaps, selectedBosses, focusedScope]);
+  }, [allItems, hasScope, selectedMaps, selectedBosses, focusedScope, currentSeasonProtection]);
 
   const scopedItems = useMemo(() => {
     return allItems.filter((item) => sourceMatchesViewScope(item));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allItems, hasScope, selectedMaps, selectedBosses, focusedScope]);
+  }, [allItems, hasScope, selectedMaps, selectedBosses, focusedScope, currentSeasonProtection]);
 
   const scopeStats = useMemo(() => {
     let skipLoot = 0;
@@ -502,7 +514,7 @@ export function LootForgeApp() {
     });
     return applyDrawerSort(filtered, drawerSort);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expandedCategory, drawerQuery, drawerStateView, allItems, stateMap, hasScope, selectedMaps, selectedBosses, focusedScope, drawerSort]);
+  }, [expandedCategory, drawerQuery, drawerStateView, allItems, stateMap, hasScope, selectedMaps, selectedBosses, focusedScope, drawerSort, currentSeasonProtection]);
 
   const drawerTotalPages = Math.max(1, Math.ceil(drawerItems.length / DRAWER_PAGE_SIZE));
   const currentDrawerPage = Math.min(drawerPage, drawerTotalPages);
@@ -718,7 +730,7 @@ export function LootForgeApp() {
   };
 
   const handleSelectAllOldMaps = () => {
-    const lowerLevelMaps = getLegacyMaps(activeSnapshot.maps);
+    const lowerLevelMaps = getLegacyMaps(activeSnapshot.maps, client);
     setWorkspace((current) => ({
       ...current,
       selectedMapIds: [
@@ -728,11 +740,11 @@ export function LootForgeApp() {
       selectedBossKeys: [],
       updatedAt: new Date().toISOString(),
     }));
-    setToast({ tone: 'success', message: `已勾选前尘老本用于导出（共 ${lowerLevelMaps.length} 个副本，涵盖炜历全部历史秘境）` });
+    setToast({ tone: 'success', message: `已勾选前尘老本用于导出（共 ${lowerLevelMaps.length} 个副本，自动避让当前赛季同名与高品级掉落）` });
   };
 
   const handleFocusCurrentSeason = () => {
-    const currentSeason = getCurrentSeasonGroup(activeSnapshot.maps);
+    const currentSeason = getCurrentSeasonGroup(activeSnapshot.maps, client);
     if (currentSeason) {
       setScopeQuery('');
       setFocusedScope({
@@ -783,7 +795,7 @@ export function LootForgeApp() {
 
     return availableCategories.map((cat) => summaryMap.get(cat)!).filter((s) => s && s.total > 0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allItems, availableCategories, hasScope, selectedMaps, selectedBosses, stateMap, focusedScope]);
+  }, [allItems, availableCategories, hasScope, selectedMaps, selectedBosses, stateMap, focusedScope, currentSeasonProtection]);
 
   const applyCategoryDirectAction = (category: ItemCategory, action: BatchActionType) => {
     const scopedCategoryOfficial = allItems.filter((item) => (
@@ -815,10 +827,17 @@ export function LootForgeApp() {
       setToast({ tone: 'warning', message: '请先在左侧选择要配置的副本或版本范围。' });
       return;
     }
+    const isFocusedInsideCurrentSeason = (
+      (focusedScope.type === 'level' && focusedScope.id === currentSeasonProtection.currentSeasonId)
+      || (focusedScope.type === 'difficulty' && focusedScope.mapIds.some((id) => currentSeasonProtection.currentSeasonMapIds.has(id)))
+      || ((focusedScope.type === 'map' || focusedScope.type === 'boss') && currentSeasonProtection.currentSeasonMapIds.has(focusedScope.mapId))
+    );
+
     const scopedAllOfficial = allItems.filter((item) => (
       !item.customOverride
       && !item.historical
       && sourceMatchesViewScope(item)
+      && (kind !== 'farming' || isFocusedInsideCurrentSeason || !isProtectedByUncheckedCurrentSeason(item, currentSeasonProtection))
     ));
 
     if (kind === 'lowerLevels') {
@@ -910,13 +929,31 @@ export function LootForgeApp() {
     commitStateMap(nextMap);
   };
 
-  const createNamedStates = () => {
+  const createExportPayload = () => {
     const names = new Map(allItems.map((item) => [item.id, item.name]));
     const exportItems = allItems.filter(sourceMatchesExportScope);
     const targetIdSet = new Set(exportItems.map((item) => item.id));
-    return [...stateMap.entries()]
+    let protectedSkippedCount = 0;
+
+    if (hasScope) {
+      for (const item of allItems) {
+        if (targetIdSet.has(item.id)) continue;
+        const isCustomItem = Boolean(item.isCustom || item.customOverride || item.historical);
+        if (isCustomItem && selectedMaps.has(CUSTOM_SCOPE_ID)) continue;
+        if (!sourceMatchesRawSelectedMaps(item)) continue;
+        const state = stateMap.get(item.id);
+        if (!state || (!state.skipLoot && !state.autoSell && !state.protect)) continue;
+        if (isProtectedByUncheckedCurrentSeason(item, currentSeasonProtection)) {
+          protectedSkippedCount += 1;
+        }
+      }
+    }
+
+    const namedStates = [...stateMap.entries()]
       .filter(([id, state]) => targetIdSet.has(id) && (state.skipLoot || state.autoSell || state.protect))
       .map(([id, state]) => ({ name: names.get(id) ?? id, state }));
+
+    return { namedStates, protectedSkippedCount };
   };
 
   const executeExport = (kind: ExportKind = 'combined', force = false) => {
@@ -928,7 +965,8 @@ export function LootForgeApp() {
         setDialog('emptyExportWarning');
         return;
       }
-      const batch = buildExportBatch(createNamedStates());
+      const { namedStates, protectedSkippedCount } = createExportPayload();
+      const batch = buildExportBatch(namedStates);
       if (kind === 'combined') {
         downloadBatchFile(batch.combined);
       } else if (kind === 'pickup') {
@@ -936,7 +974,12 @@ export function LootForgeApp() {
       } else if (kind === 'sell') {
         downloadBatchFile(batch.sell);
       }
-      setToast({ tone: 'success', message: `配置已生成：${batch.fingerprint}` });
+      setToast({
+        tone: 'success',
+        message: protectedSkippedCount > 0
+          ? `配置已生成：${batch.fingerprint}（已自动避让 ${protectedSkippedCount} 项未勾选当前赛季的同名/高品级掉落）`
+          : `配置已生成：${batch.fingerprint}`,
+      });
     } catch (error) {
       setToast({ tone: 'error', message: error instanceof Error ? error.message : String(error) });
     }
@@ -1151,7 +1194,7 @@ export function LootForgeApp() {
           </div>
           <div className="scope-rule-hint" role="note">
             <span className="hint-badge">💡 导出规则</span>
-            <span>仅<strong>勾选（✓）</strong>的副本与物品会写入配置文件；未勾选内容即使已配置策略也不会导出。</span>
+            <span>仅<strong>勾选（✓）</strong>的副本与物品会写入配置文件；未勾选当前赛季时，自动避让武林通鉴等跨本同名与当赛季高品级掉落。</span>
           </div>
           <ScopeTree
             levelGroups={levelGroups}

@@ -244,8 +244,9 @@ export function isLegacyLevelGroup(
  */
 export function getLegacyMaps<TMap extends Pick<CatalogMap, 'expansion'>>(
   maps: readonly TMap[],
+  client: 'std' | 'origin' = 'std',
 ): TMap[] {
-  const currentSeason = getCurrentSeasonGroup(maps);
+  const currentSeason = getCurrentSeasonGroup(maps, client);
   return maps.filter((map) => {
     const group = getLevelGroup(map.expansion);
     return group.id !== 'unknown' && group.id !== currentSeason.id;
@@ -361,4 +362,166 @@ export function groupMapsByDifficulty<TMap extends Pick<CatalogMap, 'difficulty'
       ? buckets.get(group.id) ?? []
       : sortMapsByMapIdDescending(buckets.get(group.id) ?? []),
   }));
+}
+
+export type CurrentSeasonProtection = {
+  /** 当前活跃赛季等级组 ID */
+  currentSeasonId: CatalogLevelGroupId;
+  /** 当前活跃赛季下的全部副本 mapId */
+  currentSeasonMapIds: ReadonlySet<number>;
+  /**
+   * 当赛季 10 人普通秘境装备品级门槛（如旗舰版『苍生铸世』为 965 品）。
+   * 仅在当前赛季 10 人普通秘境未被勾选、且门槛严格高于历史 25 人老团本最高品级时生效；
+   * 否则为 null（不按品级拦截）。
+   */
+  protectedEquipLevelThreshold: number | null;
+  /** 用户已勾选的副本 ID 集合（含自定义） */
+  selectedMaps: ReadonlySet<number>;
+  /** 用户已勾选的单 Boss 键集合（`${mapId}:${encodeURIComponent(bossName)}`） */
+  selectedBosses: ReadonlySet<string>;
+};
+
+const LEGACY_25_DIFFICULTIES = new Set<CatalogDifficultyGroupId>(['25-normal', '25-hero', '25-challenge']);
+
+/**
+ * 动态推导当前赛季 10 人普通秘境装备的最低品级门槛（用于拦截武林通鉴等老本同步掉落的当赛季装备）。
+ * 若当前赛季无 10 人普通秘境装备，或门槛不高于历史 25 人团本最高品级，则返回 null（安全降级，不误伤老装备）。
+ */
+export function getCurrentSeasonEquipLevelThreshold(
+  maps: readonly Pick<CatalogMap, 'mapId' | 'expansion' | 'difficulty'>[],
+  items: readonly Pick<CatalogItem, 'category' | 'itemLevel' | 'itemLevelMin' | 'itemLevelMax' | 'sources'>[],
+  client: 'std' | 'origin' = 'std',
+): number | null {
+  const currentSeason = getCurrentSeasonGroup(maps, client);
+  if (currentSeason.maps.length === 0) return null;
+
+  const currentSeasonMapIds = new Set(currentSeason.maps.map((map) => map.mapId));
+  const currentSeason10NMapIds = new Set(
+    currentSeason.maps
+      .filter((map) => classifyMapDifficulty(map.difficulty) === '10-normal')
+      .map((map) => map.mapId),
+  );
+  if (currentSeason10NMapIds.size === 0) return null;
+
+  const legacy25MapIds = new Set(
+    maps
+      .filter((map) => !currentSeasonMapIds.has(map.mapId) && LEGACY_25_DIFFICULTIES.has(classifyMapDifficulty(map.difficulty)))
+      .map((map) => map.mapId),
+  );
+
+  let legacy25MaxLevel = 0;
+  let currentSeason10NMinLevel = Number.POSITIVE_INFINITY;
+
+  for (const item of items) {
+    if (item.category !== 'equipment' || !item.sources || item.sources.length === 0) continue;
+
+    const minLevel = item.itemLevelMin ?? item.itemLevel;
+    const maxLevel = item.itemLevelMax ?? item.itemLevel;
+
+    if (typeof minLevel === 'number' && Number.isFinite(minLevel)) {
+      if (item.sources.some((source) => currentSeason10NMapIds.has(source.mapId))) {
+        if (minLevel < currentSeason10NMinLevel) currentSeason10NMinLevel = minLevel;
+      }
+    }
+
+    if (typeof maxLevel === 'number' && Number.isFinite(maxLevel) && legacy25MapIds.size > 0) {
+      if (item.sources.every((source) => legacy25MapIds.has(source.mapId))) {
+        if (maxLevel > legacy25MaxLevel) legacy25MaxLevel = maxLevel;
+      }
+    }
+  }
+
+  if (!Number.isFinite(currentSeason10NMinLevel)) return null;
+  if (currentSeason10NMinLevel <= legacy25MaxLevel) return null;
+  return currentSeason10NMinLevel;
+}
+
+/**
+ * 构建当前赛季防误伤保护上下文：
+ * 1. 凡是挂在「未勾选的当前赛季副本」上的物品，不随历史老本连带导出（保护探幽宝藏·洛阳等无品级跨本物品）；
+ * 2. 若当前赛季 10 人普通秘境未被勾选，所有品级 >= 当赛季 10 人装品级门槛的装备（覆盖武林通鉴老本及家园本同步掉落的当赛季装备）也不随老本导出。
+ */
+export function buildCurrentSeasonProtection(
+  maps: readonly Pick<CatalogMap, 'mapId' | 'expansion' | 'difficulty'>[],
+  items: readonly Pick<CatalogItem, 'category' | 'itemLevel' | 'itemLevelMin' | 'itemLevelMax' | 'sources'>[],
+  client: 'std' | 'origin',
+  selectedMaps: ReadonlySet<number>,
+  selectedBosses: ReadonlySet<string>,
+): CurrentSeasonProtection {
+  const currentSeason = getCurrentSeasonGroup(maps, client);
+  const currentSeasonMapIds = new Set(currentSeason.maps.map((map) => map.mapId));
+  const currentSeason10NMapIds = new Set(
+    currentSeason.maps
+      .filter((map) => classifyMapDifficulty(map.difficulty) === '10-normal')
+      .map((map) => map.mapId),
+  );
+
+  let hasSelectedCurrentSeason10N = false;
+  for (const mapId of currentSeason10NMapIds) {
+    if (selectedMaps.has(mapId)) {
+      hasSelectedCurrentSeason10N = true;
+      break;
+    }
+  }
+  if (!hasSelectedCurrentSeason10N && currentSeason10NMapIds.size > 0) {
+    for (const bossKey of selectedBosses) {
+      const mapId = Number(bossKey.split(':')[0]);
+      if (currentSeason10NMapIds.has(mapId)) {
+        hasSelectedCurrentSeason10N = true;
+        break;
+      }
+    }
+  }
+
+  const protectedEquipLevelThreshold = hasSelectedCurrentSeason10N
+    ? null
+    : getCurrentSeasonEquipLevelThreshold(maps, items, client);
+
+  return {
+    currentSeasonId: currentSeason.id,
+    currentSeasonMapIds,
+    protectedEquipLevelThreshold,
+    selectedMaps,
+    selectedBosses,
+  };
+}
+
+/**
+ * 判断某件非自定义物品是否应受「未勾选当前赛季」防误伤保护（不随老本导出或被老本预设误标）。
+ */
+export function isProtectedByUncheckedCurrentSeason(
+  item: Pick<CatalogItem, 'category' | 'itemLevel' | 'itemLevelMin' | 'itemLevelMax' | 'sources'>,
+  protection: CurrentSeasonProtection,
+): boolean {
+  if (!item.sources || item.sources.length === 0) return false;
+
+  let hasSelectedCurrentSeasonSource = false;
+  let hasUnselectedCurrentSeasonSource = false;
+
+  for (const source of item.sources) {
+    if (!protection.currentSeasonMapIds.has(source.mapId)) continue;
+    const isSelected = protection.selectedMaps.has(source.mapId)
+      || protection.selectedBosses.has(`${source.mapId}:${encodeURIComponent(source.bossName)}`);
+    if (isSelected) {
+      hasSelectedCurrentSeasonSource = true;
+      break;
+    }
+    hasUnselectedCurrentSeasonSource = true;
+  }
+
+  // 用户已显式勾选了该物品所在的当前赛季副本/Boss，按勾选正常放行
+  if (hasSelectedCurrentSeasonSource) return false;
+
+  // 规则 1：该物品同时掉落于未勾选的当前赛季副本（保护 10 人洛阳同名装备、探幽宝藏·洛阳等）
+  if (hasUnselectedCurrentSeasonSource) return true;
+
+  // 规则 2：未勾选当前赛季 10 人普通秘境时，按品级门槛拦截武林通鉴老本同步掉落的当赛季装备（如 965 品）
+  if (item.category === 'equipment' && protection.protectedEquipLevelThreshold !== null) {
+    const level = item.itemLevelMax ?? item.itemLevel ?? item.itemLevelMin;
+    if (typeof level === 'number' && Number.isFinite(level) && level >= protection.protectedEquipLevelThreshold) {
+      return true;
+    }
+  }
+
+  return false;
 }
