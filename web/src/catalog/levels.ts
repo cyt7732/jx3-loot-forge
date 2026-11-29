@@ -214,7 +214,8 @@ export function getCurrentSeasonGroup<TMap extends Pick<CatalogMap, 'expansion'>
     ? ORIGIN_LEVEL_GROUPS[0]
     : (LEVEL_GROUPS.find((g) => g.id === 'yu-50') ?? LEVEL_GROUPS[0]);
 
-  if (maps && maps.length > 0) {
+  if (maps) {
+    if (maps.length === 0) return { ...copyLevelGroup(defaultGroup), maps: [] };
     const grouped = groupMapsByLevel(maps, client);
     if (client !== 'origin') {
       const activeSeason = grouped.find((g) => g.id === 'yu-50' && g.maps.length > 0);
@@ -392,12 +393,14 @@ export function getCurrentSeasonEquipLevelThreshold(
   items: readonly Pick<CatalogItem, 'category' | 'itemLevel' | 'itemLevelMin' | 'itemLevelMax' | 'sources'>[],
   client: 'std' | 'origin' = 'std',
 ): number | null {
+  if (maps.length === 0 || items.length === 0) return null;
   const currentSeason = getCurrentSeasonGroup(maps, client);
-  if (currentSeason.maps.length === 0) return null;
+  const seasonMaps = currentSeason.maps ?? [];
+  if (seasonMaps.length === 0) return null;
 
-  const currentSeasonMapIds = new Set(currentSeason.maps.map((map) => map.mapId));
+  const currentSeasonMapIds = new Set(seasonMaps.map((map) => map.mapId));
   const currentSeason10NMapIds = new Set(
-    currentSeason.maps
+    seasonMaps
       .filter((map) => classifyMapDifficulty(map.difficulty) === '10-normal')
       .map((map) => map.mapId),
   );
@@ -449,9 +452,10 @@ export function buildCurrentSeasonProtection(
   selectedBosses: ReadonlySet<string>,
 ): CurrentSeasonProtection {
   const currentSeason = getCurrentSeasonGroup(maps, client);
-  const currentSeasonMapIds = new Set(currentSeason.maps.map((map) => map.mapId));
+  const seasonMaps = currentSeason.maps ?? [];
+  const currentSeasonMapIds = new Set(seasonMaps.map((map) => map.mapId));
   const currentSeason10NMapIds = new Set(
-    currentSeason.maps
+    seasonMaps
       .filter((map) => classifyMapDifficulty(map.difficulty) === '10-normal')
       .map((map) => map.mapId),
   );

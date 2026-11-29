@@ -180,6 +180,17 @@ describe('v1.2.2 UI Regressions & Scope Interactions', () => {
   describe('v1.6.9 Unchecked Current Season & Wulin Tongjian Protection', () => {
     const originSnapshot = originCatalog as unknown as CatalogSnapshot;
 
+    it('handles empty placeholder catalog safely during initial render before hydration', () => {
+      const emptyStd = buildCurrentSeasonProtection([], [], 'std', new Set([CUSTOM_SCOPE_ID]), new Set());
+      expect(emptyStd.currentSeasonMapIds.size).toBe(0);
+      expect(emptyStd.protectedEquipLevelThreshold).toBeNull();
+
+      const emptyOrigin = buildCurrentSeasonProtection([], [], 'origin', new Set([CUSTOM_SCOPE_ID]), new Set());
+      expect(emptyOrigin.currentSeasonMapIds.size).toBe(0);
+      expect(emptyOrigin.protectedEquipLevelThreshold).toBeNull();
+      expect(getCurrentSeasonEquipLevelThreshold([], [], 'std')).toBeNull();
+    });
+
     it('dynamically derives current season 10N equip level threshold for std (965) and origin (1750)', () => {
       expect(getCurrentSeasonEquipLevelThreshold(snapshot.maps, snapshot.items, 'std')).toBe(965);
       expect(getCurrentSeasonEquipLevelThreshold(originSnapshot.maps, originSnapshot.items, 'origin')).toBe(1750);
