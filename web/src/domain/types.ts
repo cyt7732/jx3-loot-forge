@@ -57,6 +57,8 @@ export type CatalogItem = {
   aucSubType?: number;
   /** 上游结构化字段：是否可装备。 */
   isEquip?: boolean;
+  /** 是否存在卖店 0 铜的单刷/拆解变体（仅 true 时写入数据包）。 */
+  hasZeroPriceVariant?: boolean;
   classification?: 'metadata' | 'name-fallback' | 'type-label' | 'type-label-other-rule' | 'type-label-missing-fallback' | 'unknown';
   sources: CatalogSource[];
 };
@@ -187,6 +189,7 @@ export type WorkspaceV1 = {
   ui: {
     bulkPanelOpen: boolean;
     sidebarCollapsed: boolean;
+    skipZeroPriceAutoSell?: boolean;
   };
 };
 

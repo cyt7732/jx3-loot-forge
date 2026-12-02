@@ -155,6 +155,14 @@ export function ItemDrawer({
                     )
                   )}
                   {item.historical && <span className="history-badge">历史</span>}
+                  {item.hasZeroPriceVariant && (
+                    <span
+                      className="zero-price-badge"
+                      title="该装备存在卖店 0 铜的单刷/拆解版本（开启「避开 0 金/单刷装备」后不会导出自动出售）"
+                    >
+                      含0金版
+                    </span>
+                  )}
                 </strong>
                 <small title={item.sources.map((entry) => `${entry.expansion} / ${entry.mapName} / ${entry.bossName}`).join('\n')}>
                   {source ? `${source.expansion} · ${source.mapName} · ${source.bossName}${item.sources.length > 1 ? ` 等 ${item.sources.length} 个来源` : ''}` : item.subtype ?? '手动维护'}

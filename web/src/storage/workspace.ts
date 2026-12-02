@@ -167,6 +167,12 @@ export function validateWorkspace(value: unknown, catalogVersion: string): Works
       .filter((scope) => scope && typeof scope.id === 'string' && typeof scope.name === 'string' && Array.isArray(scope.mapIds))
       .map((scope) => ({ ...scope, bossKeys: Array.isArray(scope.bossKeys) ? scope.bossKeys.filter((key): key is string => typeof key === 'string') : [] })) : [],
     filters: source.filters && typeof source.filters === 'object' ? { ...createInitialWorkspace(catalogVersion).filters, ...source.filters } : createInitialWorkspace(catalogVersion).filters,
-    ui: source.ui && typeof source.ui === 'object' ? { ...createInitialWorkspace(catalogVersion).ui, ...source.ui } : createInitialWorkspace(catalogVersion).ui,
+    ui: source.ui && typeof source.ui === 'object'
+      ? {
+          ...createInitialWorkspace(catalogVersion).ui,
+          ...source.ui,
+          skipZeroPriceAutoSell: Boolean(source.ui.skipZeroPriceAutoSell),
+        }
+      : createInitialWorkspace(catalogVersion).ui,
   };
 }

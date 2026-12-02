@@ -10,7 +10,8 @@ import {
 } from '../src/catalog';
 import { sourceKey } from '../src/ui/LootForgeApp';
 import type { CatalogSnapshot, Workspace } from '../src/domain/types';
-import { createInitialWorkspace } from '../src/domain/state';
+import { createInitialWorkspace, resolveExportState } from '../src/domain/state';
+import { validateWorkspace } from '../src/storage/workspace';
 import { CUSTOM_SCOPE_ID } from '../src/domain/constants';
 
 describe('v1.2.2 UI Regressions & Scope Interactions', () => {
@@ -263,6 +264,68 @@ describe('v1.2.2 UI Regressions & Scope Interactions', () => {
       const byName = new Map(originSnapshot.items.map((item) => [item.name, item]));
       expect(isProtectedByUncheckedCurrentSeason(byName.get('飞剑决云·玄照头饰')!, protection)).toBe(true);
       expect(isProtectedByUncheckedCurrentSeason(byName.get('一声谯门')!, protection)).toBe(false);
+    });
+  });
+
+  describe('v1.7.0 Zero-Price / Solo Equipment Auto-Sell Toggle', () => {
+    it('defaults skipZeroPriceAutoSell to false and migrates legacy workspace payloads cleanly', () => {
+      const fresh = createInitialWorkspace('test');
+      expect(fresh.ui.skipZeroPriceAutoSell).toBe(false);
+
+      const legacyPayload = {
+        ...fresh,
+        ui: { bulkPanelOpen: true, sidebarCollapsed: false },
+      };
+      const migrated = validateWorkspace(legacyPayload, 'test');
+      expect(migrated.ui.skipZeroPriceAutoSell).toBe(false);
+
+      const enabled = validateWorkspace({ ...fresh, ui: { ...fresh.ui, skipZeroPriceAutoSell: true } }, 'test');
+      expect(enabled.ui.skipZeroPriceAutoSell).toBe(true);
+    });
+
+    it('resolves export state according to toggle, zero-price flag, skipLoot preservation, and custom priority', () => {
+      const normalEquip = { category: 'equipment' as const };
+      const zeroEquip = { category: 'equipment' as const, hasZeroPriceVariant: true };
+      const sellOnly = { skipLoot: false, autoSell: true, protect: false };
+      const skipAndSell = { skipLoot: true, autoSell: true, protect: false };
+
+      // 开关关闭：正常导出 autoSell
+      expect(resolveExportState(zeroEquip, sellOnly, false, false)).toEqual({
+        state: sellOnly,
+        skippedZeroPriceAutoSell: false,
+      });
+
+      // 开关开启：纯有金装备正常导出；含 0 金版非自定义装备剥离 autoSell 并保留 skipLoot
+      expect(resolveExportState(normalEquip, sellOnly, true, false)).toEqual({
+        state: sellOnly,
+        skippedZeroPriceAutoSell: false,
+      });
+      expect(resolveExportState(zeroEquip, sellOnly, true, false)).toEqual({
+        state: { skipLoot: false, autoSell: false, protect: false },
+        skippedZeroPriceAutoSell: true,
+      });
+      expect(resolveExportState(zeroEquip, skipAndSell, true, false)).toEqual({
+        state: { skipLoot: true, autoSell: false, protect: false },
+        skippedZeroPriceAutoSell: true,
+      });
+
+      // 开关开启但属于【用户自定义】最高优先级：不被拦截
+      expect(resolveExportState(zeroEquip, sellOnly, true, true)).toEqual({
+        state: sellOnly,
+        skippedZeroPriceAutoSell: false,
+      });
+    });
+
+    it('marks zero-price std equipment variants accurately without false positives on 25-man normal/hero gear', () => {
+      const originSnapshot = originCatalog as unknown as CatalogSnapshot;
+      const byName = new Map(snapshot.items.map((item) => [item.name, item]));
+      for (const expectedZeroName of ['万槊枪', '凌踪冠', '云散剑', '丘墟冠', '凝息衣', '寻踪觅宝·云徊剑']) {
+        expect(byName.get(expectedZeroName)?.hasZeroPriceVariant).toBe(true);
+      }
+      for (const expectedNormalName of ['一剑边城', '临塔棍', '倚市']) {
+        expect(byName.get(expectedNormalName)?.hasZeroPriceVariant).toBeUndefined();
+      }
+      expect(originSnapshot.items.some((item) => item.hasZeroPriceVariant)).toBe(false);
     });
   });
 });

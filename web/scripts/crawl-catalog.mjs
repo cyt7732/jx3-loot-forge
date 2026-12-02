@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClassifier, slotFromAucGenre } from '../src/catalog/classification-core.ts';
 import { extractExchangeTargets } from './exchange-targets.mjs';
+import { probeZeroPriceVariants, ZERO_PRICE_CANDIDATE_DIFFICULTIES } from './zero-price-probe.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_DIR = resolve(SCRIPT_DIR, '..');
@@ -243,8 +244,9 @@ async function main() {
         bossName: normalizeLabel(drop.BossName, '未知 Boss'),
       };
       const current = itemsById.get(id) ?? {
-        id, name, categories: new Set(), subtypes: new Set(), typeLabels: new Set(), qualities: [], levels: [], slots: new Set(),
+        id, name, categories: new Set(), subtypes: new Set(), typeLabels: new Set(), qualities: [], levels: new Set(), slots: new Set(),
         classifications: new Set(), aucGenres: new Set(), aucSubTypes: new Set(), isEquips: new Set(),
+        hasZeroPriceVariant: false,
         exchangeTargets: [], descHasLinks: false, sources: new Map(),
       };
       current.categories.add(category);
@@ -253,12 +255,15 @@ async function main() {
       }
       if (classificationResult.subtype) current.subtypes.add(classificationResult.subtype);
       if (quality !== undefined) current.qualities.push(quality);
-      if (level !== undefined) current.levels.push(level);
+      if (level !== undefined) current.levels.add(level);
       if (slot) current.slots.add(slot);
       current.classifications.add(classificationResult.classification);
       if (Number.isFinite(meta?.AucGenre)) current.aucGenres.add(meta.AucGenre);
       if (Number.isFinite(meta?.AucSubType)) current.aucSubTypes.add(meta.AucSubType);
       if (typeof meta?.IsEquip === 'boolean') current.isEquips.add(meta.IsEquip);
+      if (meta?.IsEquip === true && (meta.Price === 0 || meta.Price === null)) {
+        current.hasZeroPriceVariant = true;
+      }
       // 兑换牌反查素材：Desc 中的可兑换目标装备名（后续统一批量解析类型）
       const targets = extractExchangeTargets(meta?.Desc);
       if (targets.length > 0) {
@@ -297,11 +302,39 @@ async function main() {
   }, CONCURRENCY);
   process.stdout.write(`兑换牌目标反查成功 ${resolvedTargets}/${targetNames.length}\n`);
 
+  // ---- 0 金 / 单刷变体探测：仅针对含 5 人/10 人普通掉落的旗舰端装备 ----
+  if (CLIENT === 'std') {
+    const zeroPriceCandidates = [...itemsById.values()].filter((item) => {
+      if (item.hasZeroPriceVariant) return false;
+      if (item.categories.size !== 1 || !item.categories.has('equipment')) return false;
+      for (const source of item.sources.values()) {
+        if (ZERO_PRICE_CANDIDATE_DIFFICULTIES.has(source.difficulty)) return true;
+      }
+      return false;
+    });
+    if (zeroPriceCandidates.length > 0) {
+      process.stdout.write(`待探测 0 金/单刷变体装备 ${zeroPriceCandidates.length} 件\n`);
+      const { matchedNames, failures: probeFailures } = await probeZeroPriceVariants(zeroPriceCandidates, {
+        client: CLIENT,
+        fetchJson,
+        mapPool,
+        concurrency: 6,
+      });
+      for (const name of matchedNames) {
+        const entry = itemsById.get(name);
+        if (entry) entry.hasZeroPriceVariant = true;
+      }
+      if (probeFailures.length > 0) {
+        process.stderr.write(`0 金变体探测部分失败 (${probeFailures.length} 项):\n${probeFailures.slice(0, 10).join('\n')}\n`);
+      }
+    }
+  }
+
   const items = [...itemsById.values()].map((item) => {
     const categories = [...item.categories];
     const category = categories.length === 1 ? categories[0] : 'unknown';
     const qualities = item.qualities;
-    const levels = item.levels;
+    const levels = [...item.levels];
     const slots = [...item.slots].sort(compareText);
     const typeLabels = [...item.typeLabels].sort(compareText);
     const sources = [...item.sources.values()].sort((left, right) => (
@@ -330,6 +363,7 @@ async function main() {
       ...(item.aucGenres.size === 1 ? { aucGenre: [...item.aucGenres][0] } : {}),
       ...(item.aucSubTypes.size === 1 ? { aucSubType: [...item.aucSubTypes][0] } : {}),
       ...(item.isEquips.size === 1 ? { isEquip: [...item.isEquips][0] } : {}),
+      ...(item.hasZeroPriceVariant ? { hasZeroPriceVariant: true } : {}),
       classification: item.classifications.size === 1 ? [...item.classifications][0] : 'unknown',
       sources,
     };

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "client": "std",
-  "catalogVersion": "data.旗舰_苍生铸世_v1_261117",
-  "generatedAt": "2026-11-17T15:49:30.234Z",
-  "contentHash": "762338fe44e2fbb496c58ca934985f2ef89d7593cca800b8fa8f7b86da719721",
+  "catalogVersion": "data.旗舰_苍生铸世_v1_261202",
+  "generatedAt": "2026-12-02T12:50:48.148Z",
+  "contentHash": "31fbb16ede734d28a189e640ad6ac7e346d7790e839e1a383b3c30bcbe20024c",
   "stats": {
     "maps": 265,
     "bosses": 1020,

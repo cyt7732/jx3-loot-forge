@@ -35,7 +35,9 @@ import {
   normalizeItemName,
   previewBulkRules,
   removeCustomItemFromWorkspace,
+  resolveExportState,
   setStateField,
+  shouldSkipZeroPriceAutoSell,
   stateMapFromWorkspace,
   workspaceWithStateMap,
 } from '../domain/state';
@@ -499,6 +501,43 @@ export function LootForgeApp() {
     return { skipLoot, autoSell, protect, sourceLinks, repeatedNames };
   }, [scopedItems, stateMap]);
 
+  const skipZeroPriceAutoSell = Boolean(workspace.ui?.skipZeroPriceAutoSell);
+  const hasZeroPriceCatalogItems = useMemo(
+    () => activeCatalogItems.some((item) => item.hasZeroPriceVariant),
+    [activeCatalogItems],
+  );
+  const zeroPriceActiveCount = useMemo(() => {
+    if (!hasZeroPriceCatalogItems) return 0;
+    let count = 0;
+    for (const item of scopedItems) {
+      const state = stateMap.get(item.id);
+      if (!state) continue;
+      const isCustomPriority = Boolean(item.isCustom || item.customOverride || customOverrides.has(item.id) || item.historical);
+      if (shouldSkipZeroPriceAutoSell(item, state, true, isCustomPriority)) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [hasZeroPriceCatalogItems, scopedItems, stateMap, customOverrides]);
+
+  const toggleSkipZeroPriceAutoSell = () => {
+    const nextEnabled = !skipZeroPriceAutoSell;
+    setWorkspace((current) => ({
+      ...current,
+      ui: {
+        ...current.ui,
+        skipZeroPriceAutoSell: nextEnabled,
+      },
+      updatedAt: new Date().toISOString(),
+    }));
+    setToast({
+      tone: 'success',
+      message: nextEnabled
+        ? '已开启「避开 0 金/单刷装备」：导出时跳过含 0 金版装备的自动出售（因插件按名称匹配，同名组队版也会一并跳过）。'
+        : '已关闭「避开 0 金/单刷装备」：含 0 金版装备将恢复按当前策略正常导出。',
+    });
+  };
+
   const drawerItems = useMemo(() => {
     if (!expandedCategory) return [];
     const query = drawerQuery.trim().normalize('NFC');
@@ -930,10 +969,11 @@ export function LootForgeApp() {
   };
 
   const createExportPayload = () => {
-    const names = new Map(allItems.map((item) => [item.id, item.name]));
+    const itemById = new Map(allItems.map((item) => [item.id, item]));
     const exportItems = allItems.filter(sourceMatchesExportScope);
     const targetIdSet = new Set(exportItems.map((item) => item.id));
     let protectedSkippedCount = 0;
+    let zeroPriceSkippedCount = 0;
 
     if (hasScope) {
       for (const item of allItems) {
@@ -949,11 +989,27 @@ export function LootForgeApp() {
       }
     }
 
-    const namedStates = [...stateMap.entries()]
-      .filter(([id, state]) => targetIdSet.has(id) && (state.skipLoot || state.autoSell || state.protect))
-      .map(([id, state]) => ({ name: names.get(id) ?? id, state }));
+    const namedStates: Array<{ name: string; state: ItemState }> = [];
+    for (const [id, state] of stateMap.entries()) {
+      if (!targetIdSet.has(id)) continue;
+      if (!state.skipLoot && !state.autoSell && !state.protect) continue;
+      const item = itemById.get(id);
+      const isCustomPriority = Boolean(item?.isCustom || item?.customOverride || customOverrides.has(id) || item?.historical);
+      const resolved = resolveExportState(
+        item ?? { category: 'unknown' },
+        state,
+        skipZeroPriceAutoSell,
+        isCustomPriority,
+      );
+      if (resolved.skippedZeroPriceAutoSell) {
+        zeroPriceSkippedCount += 1;
+      }
+      if (resolved.state.skipLoot || resolved.state.autoSell || resolved.state.protect) {
+        namedStates.push({ name: item?.name ?? id, state: resolved.state });
+      }
+    }
 
-    return { namedStates, protectedSkippedCount };
+    return { namedStates, protectedSkippedCount, zeroPriceSkippedCount };
   };
 
   const executeExport = (kind: ExportKind = 'combined', force = false) => {
@@ -965,7 +1021,7 @@ export function LootForgeApp() {
         setDialog('emptyExportWarning');
         return;
       }
-      const { namedStates, protectedSkippedCount } = createExportPayload();
+      const { namedStates, protectedSkippedCount, zeroPriceSkippedCount } = createExportPayload();
       const batch = buildExportBatch(namedStates);
       if (kind === 'combined') {
         downloadBatchFile(batch.combined);
@@ -974,10 +1030,13 @@ export function LootForgeApp() {
       } else if (kind === 'sell') {
         downloadBatchFile(batch.sell);
       }
+      const skipNotes: string[] = [];
+      if (protectedSkippedCount > 0) skipNotes.push(`${protectedSkippedCount} 项未勾选当前赛季掉落`);
+      if (zeroPriceSkippedCount > 0) skipNotes.push(`${zeroPriceSkippedCount} 项 0 金/单刷装备出售`);
       setToast({
         tone: 'success',
-        message: protectedSkippedCount > 0
-          ? `配置已生成：${batch.fingerprint}（已自动避让 ${protectedSkippedCount} 项未勾选当前赛季的同名/高品级掉落）`
+        message: skipNotes.length > 0
+          ? `配置已生成：${batch.fingerprint}（已自动避让 ${skipNotes.join('、')}）`
           : `配置已生成：${batch.fingerprint}`,
       });
     } catch (error) {
@@ -1286,6 +1345,24 @@ export function LootForgeApp() {
               </div>
               {hasScopeInView && (
                 <div className="workbench-quick-presets">
+                  {hasZeroPriceCatalogItems && (
+                    <label
+                      className={`zero-price-toggle ${skipZeroPriceAutoSell ? 'is-active' : ''}`}
+                      title="开启后，导出时自动跳过含单刷 0 金版装备的自动出售，方便留待拆解五行石；因插件按名称匹配，同名组队版也会一并跳过；不影响【用户自定义】。"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={skipZeroPriceAutoSell}
+                        onChange={toggleSkipZeroPriceAutoSell}
+                      />
+                      <span>避开 0 金/单刷装备</span>
+                      {skipZeroPriceAutoSell && zeroPriceActiveCount > 0 && (
+                        <span className="zero-price-count" aria-label={`当前已避让 ${zeroPriceActiveCount} 项`}>
+                          {zeroPriceActiveCount}
+                        </span>
+                      )}
+                    </label>
+                  )}
                   <button className="button primary compact" type="button" onClick={() => applyScopePreset('farming')} title="推荐预设：旧装备全卖 + 牌子跳过 + 珍稀保护（仅对当前范围生效，已配置策略全局持久保存）">
                     ⚡ 推荐预设
                   </button>

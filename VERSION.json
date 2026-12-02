@@ -1,9 +1,9 @@
 {
   "project": "剑网3掉落工坊",
-  "appVersion": "1.6.9",
-  "catalogVersion": "data.旗舰_苍生铸世_v1_261117",
-  "releasedAt": "2026-11-29",
-  "tag": "v1.6.9",
+  "appVersion": "1.7.0",
+  "catalogVersion": "data.旗舰_苍生铸世_v1_261202",
+  "releasedAt": "2026-12-02",
+  "tag": "v1.7.0",
   "channel": "stable",
   "stability": "stable"
 }

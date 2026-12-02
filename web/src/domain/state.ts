@@ -103,7 +103,7 @@ export function createInitialWorkspace(catalogVersion: string, now = new Date())
     expandedGroups: [],
     favoriteScopes: [],
     filters: { ...DEFAULT_FILTERS },
-    ui: { bulkPanelOpen: true, sidebarCollapsed: false },
+    ui: { bulkPanelOpen: true, sidebarCollapsed: false, skipZeroPriceAutoSell: false },
   };
 }
 
@@ -246,4 +246,44 @@ export function applyChanges(current: Map<string, ItemState>, changes: StateChan
     next.set(change.id, cloneState(change.after));
   }
   return next;
+}
+
+/**
+ * 判断装备是否应因「避开 0 金/单刷装备」开关而跳过自动出售导出。
+ * 仅对非【用户自定义】且存在 0 金变体的装备的 autoSell 生效。
+ */
+export function shouldSkipZeroPriceAutoSell(
+  item: Pick<CatalogItem, 'category' | 'hasZeroPriceVariant'>,
+  state: ItemState,
+  skipZeroPriceAutoSell: boolean,
+  isCustomPriority: boolean,
+): boolean {
+  return Boolean(
+    skipZeroPriceAutoSell
+    && !isCustomPriority
+    && item.category === 'equipment'
+    && item.hasZeroPriceVariant
+    && state.autoSell,
+  );
+}
+
+/**
+ * 计算单件物品最终用于导出的状态；开启 0 金装备避让时剥离 autoSell，保留 skipLoot / protect。
+ */
+export function resolveExportState(
+  item: Pick<CatalogItem, 'category' | 'hasZeroPriceVariant'>,
+  state: ItemState,
+  skipZeroPriceAutoSell: boolean,
+  isCustomPriority: boolean,
+): { state: ItemState; skippedZeroPriceAutoSell: boolean } {
+  if (shouldSkipZeroPriceAutoSell(item, state, skipZeroPriceAutoSell, isCustomPriority)) {
+    return {
+      state: { ...state, autoSell: false },
+      skippedZeroPriceAutoSell: true,
+    };
+  }
+  return {
+    state,
+    skippedZeroPriceAutoSell: false,
+  };
 }
