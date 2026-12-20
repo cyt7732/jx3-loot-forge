@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
   "client": "origin",
-  "catalogVersion": "data.缘起_剑胆琴心_v3_261117",
-  "generatedAt": "2026-11-17T15:55:46.259Z",
-  "contentHash": "33199d467e21bf72b782c64b0c38e566a54f0575e9be8b5163a68821b0ab4ae1",
+  "catalogVersion": "data.缘起_剑胆琴心_v3_261220",
+  "generatedAt": "2026-12-20T15:45:18.958Z",
+  "contentHash": "87ff08eacbf4c677f3707f4fb81556d53bf6904dd17d15dddc2db91adb88c1d1",
   "stats": {
-    "maps": 125,
-    "bosses": 462,
-    "drops": 46672,
-    "uniqueItems": 10619
+    "maps": 127,
+    "bosses": 470,
+    "drops": 47877,
+    "uniqueItems": 10924
   },
   "completeness": {
     "status": "complete",
-    "expectedMapCount": 125,
-    "fetchedMapCount": 125,
+    "expectedMapCount": 127,
+    "fetchedMapCount": 127,
     "metadataMissing": 2,
     "metadataMismatch": 2,
     "failures": []

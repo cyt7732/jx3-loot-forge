@@ -229,9 +229,9 @@ describe('P0-02: Default Items Lifecycle & Zero-Ghost Export Prevention (40 Item
   it('verifies exactly 9 default protected items exist in real catalog.std.json', () => {
     expect(officialProtectedCatalogItems).toHaveLength(9);
     const specialWeaponNames = officialProtectedCatalogItems.filter((i) => i.category === 'specialWeapon').map((i) => i.name);
-    const petNames = officialProtectedCatalogItems.filter((i) => i.category === 'pet').map((i) => i.name);
+    const specialDropNames = officialProtectedCatalogItems.filter((i) => i.category === 'specialDrop').map((i) => i.name);
     expect(specialWeaponNames.sort()).toEqual(['五相斩', '圆月双角', '炎枪重黎', '腾空'].sort());
-    expect(petNames.sort()).toEqual(['秋声烛影', '秋声烛影·鸿', '金红狩命', '金红狩命·鸿', '钧天·鸿'].sort());
+    expect(specialDropNames.sort()).toEqual(['秋声烛影', '秋声烛影·鸿', '金红狩命', '金红狩命·鸿', '钧天·鸿'].sort());
   });
 
   it.each(officialProtectedCatalogItems)('dynamically allows official item "$name" ($category) to be batch managed after custom override removal', (item) => {

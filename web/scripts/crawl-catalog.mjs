@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClassifier, slotFromAucGenre } from '../src/catalog/classification-core.ts';
+import { orderBossNames, sortItemSources } from './boss-order.mjs';
 import { extractExchangeTargets } from './exchange-targets.mjs';
 import { probeZeroPriceVariants, ZERO_PRICE_CANDIDATE_DIFFICULTIES } from './zero-price-probe.mjs';
 
@@ -203,6 +204,7 @@ async function main() {
   const allDrops = rows.flatMap((entry) => entry.drops);
   const metadata = await fetchMetadata(allDrops);
 
+  const bossOrderByMapId = new Map();
   const itemsById = new Map();
   const maps = [];
   let bossCount = 0;
@@ -211,7 +213,8 @@ async function main() {
     const expansion = normalizeLabel(mapRow.VersionName, '未知版本');
     const mapName = normalizeLabel(mapRow.OtherName, `Map ${mapRow.MapID}`);
     const difficulty = normalizeLabel(mapRow.Layer3Name, '未知难度');
-    const bossNames = [...new Set(entry.bosses.map((boss) => normalizeLabel(boss.BOSS)).filter(Boolean))].sort(compareText);
+    const bossNames = orderBossNames(entry.bosses);
+    bossOrderByMapId.set(mapRow.MapID, new Map(bossNames.map((name, index) => [name, index])));
     bossCount += bossNames.length;
     const itemIds = new Set();
 
@@ -261,7 +264,13 @@ async function main() {
       if (Number.isFinite(meta?.AucGenre)) current.aucGenres.add(meta.AucGenre);
       if (Number.isFinite(meta?.AucSubType)) current.aucSubTypes.add(meta.AucSubType);
       if (typeof meta?.IsEquip === 'boolean') current.isEquips.add(meta.IsEquip);
-      if (meta?.IsEquip === true && (meta.Price === 0 || meta.Price === null)) {
+      if (
+        CLIENT === 'std'
+        && category === 'equipment'
+        && ZERO_PRICE_CANDIDATE_DIFFICULTIES.has(difficulty)
+        && meta?.IsEquip === true
+        && (meta.Price === 0 || meta.Price === null)
+      ) {
         current.hasZeroPriceVariant = true;
       }
       // 兑换牌反查素材：Desc 中的可兑换目标装备名（后续统一批量解析类型）
@@ -337,12 +346,7 @@ async function main() {
     const levels = [...item.levels];
     const slots = [...item.slots].sort(compareText);
     const typeLabels = [...item.typeLabels].sort(compareText);
-    const sources = [...item.sources.values()].sort((left, right) => (
-      left.mapId - right.mapId
-      || compareText(left.bossName, right.bossName)
-      || compareText(left.mapName, right.mapName)
-      || compareText(left.difficulty, right.difficulty)
-    ));
+    const sources = sortItemSources([...item.sources.values()], bossOrderByMapId);
 
     // 兑换牌类型：优先目标装备的权威 TypeLabel；多个目标解析出不同部位时视为不一致，不写
     let subtypeValue = item.subtypes.size === 1 ? [...item.subtypes][0] : undefined;
@@ -363,7 +367,7 @@ async function main() {
       ...(item.aucGenres.size === 1 ? { aucGenre: [...item.aucGenres][0] } : {}),
       ...(item.aucSubTypes.size === 1 ? { aucSubType: [...item.aucSubTypes][0] } : {}),
       ...(item.isEquips.size === 1 ? { isEquip: [...item.isEquips][0] } : {}),
-      ...(item.hasZeroPriceVariant ? { hasZeroPriceVariant: true } : {}),
+      ...(CLIENT === 'std' && category === 'equipment' && item.hasZeroPriceVariant ? { hasZeroPriceVariant: true } : {}),
       classification: item.classifications.size === 1 ? [...item.classifications][0] : 'unknown',
       sources,
     };
