@@ -37,6 +37,10 @@ function reclassifyItem(item) {
     isEquip: item.isEquip,
     slot: item.slot,
     slots: item.slots,
+    itemSource: item.itemSource,
+    itemGenre: item.itemGenre,
+    itemSubType: item.itemSubType,
+    isQuest: item.isQuest,
     aucGenre: item.aucGenre,
     aucSubType: item.aucSubType,
   });

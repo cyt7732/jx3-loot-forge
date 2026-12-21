@@ -1,5 +1,7 @@
 export type Client = 'std' | 'origin';
 
+export type CatalogItemSource = 'weapon' | 'armor' | 'trinket' | 'other';
+
 export type ItemCategory =
   | 'equipment'
   | 'equipmentExchange'
@@ -57,6 +59,14 @@ export type CatalogItem = {
   aucSubType?: number;
   /** 上游结构化字段：是否可装备。 */
   isEquip?: boolean;
+  /** 上游客户端底层表来源（weapon / armor / trinket / other）。 */
+  itemSource?: CatalogItemSource;
+  /** 上游客户端底层 Genre（仅 Source=other 有效：2 任务、4 书籍、5 称号/脚印、7 大附魔、18 外装、20 家具、21 玩具、22 表情、24 侠客/数值…）。 */
+  itemGenre?: number;
+  /** 上游客户端底层 SubType（armor/weapon/trinket 槽位枚举，或 other 的子类型如 6=套装兑换牌）。 */
+  itemSubType?: number;
+  /** 上游任务物品标记（仅 true 时写入数据包）。 */
+  isQuest?: boolean;
   /** 是否存在卖店 0 铜的单刷/拆解变体（仅 true 时写入数据包）。 */
   hasZeroPriceVariant?: boolean;
   classification?: 'metadata' | 'name-fallback' | 'type-label' | 'type-label-other-rule' | 'type-label-missing-fallback' | 'unknown';

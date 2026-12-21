@@ -7,7 +7,7 @@
 副本掉落配置管理工具，支持旗舰端与缘起端
 
 [![Release](https://img.shields.io/github/v/release/cyt7732/jx3-loot-forge?style=flat-square&color=emerald)](https://github.com/cyt7732/jx3-loot-forge/releases)
-[![Data Version](https://img.shields.io/badge/Data-苍生铸世__v1__261220-38bdf8.svg?style=flat-square)](https://github.com/cyt7732/jx3-loot-forge)
+[![Data Version](https://img.shields.io/badge/Data-苍生铸世__v1__261221-38bdf8.svg?style=flat-square)](https://github.com/cyt7732/jx3-loot-forge)
 [![Platform](https://img.shields.io/badge/Platform-JX3%20旗舰端%20%2F%20缘起端-emerald.svg?style=flat-square)](https://jx3.xoyo.com)
 [![Offline Ready](https://img.shields.io/badge/Offline-100%25%20Single--File-blueviolet.svg?style=flat-square)](https://github.com/cyt7732/jx3-loot-forge)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-orange.svg?style=flat-square)](LICENSE)
@@ -136,8 +136,8 @@ jx3-loot-forge/
 
 ### 数据版本
 
-- 旗舰端：`data.旗舰_苍生铸世_v1_261220`
-- 缘起端：`data.缘起_剑胆琴心_v3_261220`
+- 旗舰端：`data.旗舰_苍生铸世_v1_261221`
+- 缘起端：`data.缘起_剑胆琴心_v3_261221`
 
 ### 隐私与安全
 

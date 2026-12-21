@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createClassifier, slotFromAucGenre } from '../src/catalog/classification-core.ts';
+import { createClassifier, slotFromMetadata } from '../src/catalog/classification-core.ts';
 import { orderBossNames, sortItemSources } from './boss-order.mjs';
 import { extractExchangeTargets } from './exchange-targets.mjs';
 import { probeZeroPriceVariants, ZERO_PRICE_CANDIDATE_DIFFICULTIES } from './zero-price-probe.mjs';
@@ -98,21 +98,19 @@ function variantKey(drop) {
   return drop.ItemExtID ? `${drop.ItemType}_${drop.ItemID}_${drop.ItemExtID}` : `${drop.ItemType}_${drop.ItemID}`;
 }
 
-const WEAPON_TYPE_LABELS = new Set(TYPE_LABEL_RULES.weaponTypeLabels ?? []);
-const TYPE_LABEL_SLOTS = new Map(Object.entries(TYPE_LABEL_RULES.typeLabelSlots ?? {}));
-
-/** 结构化字段优先，TypeLabel 回退；非装备返回 undefined。 */
-function slotFor(meta) {
-  if (!meta || meta.IsEquip !== true) return undefined;
-  const fromGenre = slotFromAucGenre(TYPE_LABEL_RULES, meta.AucGenre, meta.AucSubType);
-  if (fromGenre) return fromGenre;
-  const label = normalizeLabel(meta.TypeLabel);
-  if (WEAPON_TYPE_LABELS.has(label)) return 'weapon';
-  return TYPE_LABEL_SLOTS.get(label) ?? 'unknown';
-}
-
 function metadataSignature(meta) {
-  return JSON.stringify([meta.IsEquip, meta.AucGenre, meta.AucSubType, normalizeLabel(meta.TypeLabel), meta.Level, meta.Quality]);
+  return JSON.stringify([
+    meta.Source,
+    meta.Genre,
+    meta.SubType,
+    meta.IsQuest,
+    meta.IsEquip,
+    meta.AucGenre,
+    meta.AucSubType,
+    normalizeLabel(meta.TypeLabel),
+    meta.Level,
+    meta.Quality,
+  ]);
 }
 
 async function fetchMetadata(drops) {
@@ -226,15 +224,31 @@ async function main() {
       const directMeta = metadata.byKey.get(key);
       const fallbackMeta = !directMeta ? metadata.fallbackByName.get(name) : undefined;
       const meta = directMeta ?? fallbackMeta;
-      const slot = slotFor(meta);
+      const itemSource = typeof meta?.Source === 'string' && meta.Source ? meta.Source : undefined;
+      const itemGenre = Number.isFinite(meta?.Genre) ? meta.Genre : undefined;
+      const itemSubType = Number.isFinite(meta?.SubType) ? meta.SubType : undefined;
+      const isQuest = meta?.IsQuest === true;
+      const aucGenre = Number.isFinite(meta?.AucGenre) ? meta.AucGenre : undefined;
+      const aucSubType = Number.isFinite(meta?.AucSubType) ? meta.AucSubType : undefined;
+      const slot = slotFromMetadata(TYPE_LABEL_RULES, {
+        isEquip: meta?.IsEquip === true,
+        itemSource,
+        itemSubType,
+        aucGenre,
+        aucSubType,
+      });
       const classificationResult = classifyItem({
         name,
         typeLabels: meta?.TypeLabel ? [normalizeLabel(meta.TypeLabel)] : [],
         isEquip: meta?.IsEquip === true,
         slot,
         slots: slot ? [slot] : [],
-        aucGenre: Number.isFinite(meta?.AucGenre) ? meta.AucGenre : undefined,
-        aucSubType: Number.isFinite(meta?.AucSubType) ? meta.AucSubType : undefined,
+        itemSource,
+        itemGenre,
+        itemSubType,
+        isQuest,
+        aucGenre,
+        aucSubType,
       });
       const category = classificationResult.category;
       const quality = Number.isFinite(drop.ItemQuality) ? drop.ItemQuality : Number.isFinite(meta?.Quality) ? meta.Quality : undefined;
@@ -249,6 +263,7 @@ async function main() {
       const current = itemsById.get(id) ?? {
         id, name, categories: new Set(), subtypes: new Set(), typeLabels: new Set(), qualities: [], levels: new Set(), slots: new Set(),
         classifications: new Set(), aucGenres: new Set(), aucSubTypes: new Set(), isEquips: new Set(),
+        itemSources: new Set(), itemGenres: new Set(), itemSubTypes: new Set(), isQuests: new Set(),
         hasZeroPriceVariant: false,
         exchangeTargets: [], descHasLinks: false, sources: new Map(),
       };
@@ -264,6 +279,10 @@ async function main() {
       if (Number.isFinite(meta?.AucGenre)) current.aucGenres.add(meta.AucGenre);
       if (Number.isFinite(meta?.AucSubType)) current.aucSubTypes.add(meta.AucSubType);
       if (typeof meta?.IsEquip === 'boolean') current.isEquips.add(meta.IsEquip);
+      if (itemSource) current.itemSources.add(itemSource);
+      if (itemGenre !== undefined) current.itemGenres.add(itemGenre);
+      if (itemSubType !== undefined) current.itemSubTypes.add(itemSubType);
+      if (typeof meta?.IsQuest === 'boolean') current.isQuests.add(meta.IsQuest);
       if (
         CLIENT === 'std'
         && category === 'equipment'
@@ -367,6 +386,10 @@ async function main() {
       ...(item.aucGenres.size === 1 ? { aucGenre: [...item.aucGenres][0] } : {}),
       ...(item.aucSubTypes.size === 1 ? { aucSubType: [...item.aucSubTypes][0] } : {}),
       ...(item.isEquips.size === 1 ? { isEquip: [...item.isEquips][0] } : {}),
+      ...(item.itemSources.size === 1 ? { itemSource: [...item.itemSources][0] } : {}),
+      ...(item.itemGenres.size === 1 ? { itemGenre: [...item.itemGenres][0] } : {}),
+      ...(item.itemSubTypes.size === 1 ? { itemSubType: [...item.itemSubTypes][0] } : {}),
+      ...(item.isQuests.size === 1 && item.isQuests.has(true) ? { isQuest: true } : {}),
       ...(CLIENT === 'std' && category === 'equipment' && item.hasZeroPriceVariant ? { hasZeroPriceVariant: true } : {}),
       classification: item.classifications.size === 1 ? [...item.classifications][0] : 'unknown',
       sources,

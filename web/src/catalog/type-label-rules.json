@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "otherTypeLabel": "其他",
   "categoryIds": [
     "equipment",
@@ -21,6 +21,95 @@
     "other",
     "unknown"
   ],
+  "armorSubTypeSlots": {
+    "2": "chest",
+    "3": "head",
+    "6": "belt",
+    "8": "legs",
+    "9": "feet",
+    "10": "wrists"
+  },
+  "weaponSubTypeSlots": {
+    "0": "weapon",
+    "1": "ranged",
+    "13": "ranged"
+  },
+  "weaponSubTypeLabels": {
+    "0": "武器",
+    "1": "投掷",
+    "13": "弹药"
+  },
+  "trinketSubTypes": {
+    "4": { "category": "equipment", "slot": "necklace", "subtype": "项链" },
+    "5": { "category": "equipment", "slot": "ring", "subtype": "戒指" },
+    "7": { "category": "equipment", "slot": "pendant", "subtype": "腰坠" },
+    "11": { "category": "specialDrop", "slot": "waist_ornament", "subtype": "腰部挂件" },
+    "14": { "category": "specialDrop", "slot": "back_ornament", "subtype": "背部挂件" },
+    "15": { "category": "specialDrop", "subtype": "坐骑" },
+    "17": { "category": "specialDrop", "subtype": "面部挂件" },
+    "19": { "category": "pet", "subtype": "宠物" },
+    "22": { "category": "specialDrop", "slot": "cloak", "subtype": "披风" },
+    "23": { "category": "specialDrop", "subtype": "坐骑马具" },
+    "30": { "category": "specialDrop", "subtype": "饰物" }
+  },
+  "otherGenreCategories": {
+    "4": { "category": "recipe" },
+    "5": { "category": "specialDrop", "subtype": "特效/称号" },
+    "7": { "category": "bigEnchant", "subtype": "大附魔" },
+    "18": { "category": "specialDrop", "subtype": "外装" },
+    "20": { "category": "furniture", "subtype": "家具" },
+    "21": { "category": "specialDrop", "subtype": "玩具" },
+    "22": { "category": "specialDrop", "subtype": "头顶表情" }
+  },
+  "aucGenreCategories": {
+    "1": "equipment",
+    "6": "material",
+    "7": "recipe",
+    "8": "recipe",
+    "9": "consumable",
+    "10": "material",
+    "12": "recipe",
+    "13": "smallEnchant",
+    "15": "material",
+    "21": "furniture",
+    "22": "specialDrop"
+  },
+  "aucGenreSlots": {
+    "1": "weapon",
+    "2": "ranged",
+    "3": {
+      "1": "chest",
+      "2": "head",
+      "3": "belt",
+      "4": "legs",
+      "5": "feet",
+      "6": "wrists"
+    },
+    "4": {
+      "1": "necklace",
+      "2": "ring",
+      "3": "pendant",
+      "4": "waist_ornament",
+      "5": "back_ornament",
+      "6": "cloak"
+    }
+  },
+  "slotLabels": {
+    "weapon": "武器",
+    "ranged": "投掷",
+    "chest": "上衣",
+    "head": "帽子",
+    "belt": "腰带",
+    "legs": "下装",
+    "feet": "鞋子",
+    "wrists": "护腕",
+    "necklace": "项链",
+    "ring": "戒指",
+    "pendant": "腰坠",
+    "waist_ornament": "腰部挂件",
+    "back_ornament": "背部挂件",
+    "cloak": "披风"
+  },
   "primaryTypeLabels": {
     "equipment": [
       "傲霜刀",
@@ -62,15 +151,7 @@
     ],
     "material": [
       "背包",
-      "包裹",
       "材料",
-      "特殊材料",
-      "铸造",
-      "缝纫",
-      "阅读",
-      "医术",
-      "庖丁",
-      "梓匠",
       "五彩石",
       "五行石"
     ],
@@ -127,91 +208,11 @@
     "other": [],
     "unknown": []
   },
-  "aucGenreCategories": {
-    "22": "pet"
-  },
-  "aucGenreSlots": {
-    "1": "weapon",
-    "2": "ranged",
-    "3": {
-      "1": "chest",
-      "2": "head",
-      "3": "belt",
-      "4": "legs",
-      "5": "feet",
-      "6": "wrists"
-    },
-    "4": {
-      "1": "necklace",
-      "2": "ring",
-      "3": "pendant",
-      "4": "waist_ornament",
-      "5": "back_ornament",
-      "6": "cloak"
-    }
-  },
-  "weaponTypeLabels": [
-    "兵刃",
-    "武器",
-    "棍类",
-    "长兵类",
-    "短兵类",
-    "双兵类",
-    "笔类",
-    "重兵类",
-    "虫笛类",
-    "千机匣",
-    "弯刀",
-    "棒",
-    "盾刀",
-    "琴",
-    "傲霜刀",
-    "伞",
-    "链刃",
-    "魂灯",
-    "百草卷",
-    "横刀",
-    "弓箭",
-    "扇",
-    "长兵",
-    "折扇",
-    "牵丝轮"
-  ],
-  "typeLabelSlots": {
-    "上衣": "chest",
-    "帽子": "head",
-    "腰带": "belt",
-    "下装": "legs",
-    "鞋子": "feet",
-    "护腕": "wrists",
-    "项链": "necklace",
-    "戒指": "ring",
-    "腰坠": "pendant",
-    "腰部挂件": "waist_ornament",
-    "背部挂件": "back_ornament",
-    "披风": "cloak",
-    "投掷": "ranged",
-    "弓弦": "ranged",
-    "弹药": "ranged"
-  },
-  "slotLabels": {
-    "weapon": "武器",
-    "ranged": "投掷",
-    "chest": "上衣",
-    "head": "帽子",
-    "belt": "腰带",
-    "legs": "下装",
-    "feet": "鞋子",
-    "wrists": "护腕",
-    "necklace": "项链",
-    "ring": "戒指",
-    "pendant": "腰坠",
-    "waist_ornament": "腰部挂件",
-    "back_ornament": "背部挂件",
-    "cloak": "披风"
+  "typeLabelSuffixCategories": {
+    "秘笈": "recipe",
+    "配方": "recipe"
   },
   "secondaryRules": {
-    "petWhenEquipWithoutExplicitSlot": true,
     "partTokenLabels": {
       "帽": "帽子",
       "帽子": "帽子",
@@ -235,27 +236,6 @@
       "腰坠": "腰坠",
       "武器": "武器"
     },
-    "unknownSlotValues": [
-      "",
-      "unknown",
-      "未知"
-    ],
-    "companionItemNames": [
-      "《冰心诀·秘卷》",
-      "《圣灵心法·秘卷》",
-      "《寸险律·残卷》",
-      "《惊羽诀·秘卷》",
-      "《易筋经·秘卷》",
-      "《月朔实录·残卷》",
-      "《气经·残卷》",
-      "《相知剑意·残卷》",
-      "《离经易道·秘卷》",
-      "《纯阳别册·残卷》",
-      "《纵横之剑·捭》",
-      "《纵横之剑·阖》",
-      "《蜀山剑诀·秘卷》",
-      "《调鼎道·秘卷》"
-    ],
     "currencyItemNames": [
       "九花玉露散",
       "匡义符·月",
@@ -313,6 +293,7 @@
       "画影",
       "白鹭霜皇笛",
       "白龙珠",
+      "百兵秘匣",
       "砆石",
       "破损的机关轴承",
       "破曙之光",
@@ -345,6 +326,15 @@
       "麒王逐魂",
       "龙魄元石"
     ],
+    "specialWeaponPrefixes": [
+      "神兵砺石·"
+    ],
+    "bigEnchantPrefixes": [
+      "天机残页",
+      "天机残卷",
+      "天机玉轴",
+      "天机附魔"
+    ],
     "nameSuffixes": {
       "bigIron": "玄晶",
       "smallIron": "陨铁"
@@ -353,6 +343,7 @@
       "秘境宝藏·",
       "三宿",
       "神兵玉匣·",
+      "宝具玉匣·",
       "秘境宝藏碎片·"
     ],
     "schools": [
@@ -400,9 +391,5 @@
       "头饰",
       "头"
     ]
-  },
-  "typeLabelSuffixCategories": {
-    "秘笈": "recipe",
-    "配方": "recipe"
   }
 }

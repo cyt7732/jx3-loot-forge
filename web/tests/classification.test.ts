@@ -5,23 +5,137 @@ function classify(name: string, typeLabels: readonly string[], extra: Partial<Pa
   return classifyItem({ name, typeLabels, ...extra });
 }
 
-describe('TypeLabel primary classification', () => {
+describe('client native structured metadata classification (v2)', () => {
+  it('classifies weapons and armor regardless of future unknown TypeLabel', () => {
+    expect(classify('新门派神兵', ['未收录新兵器'], { itemSource: 'weapon', itemSubType: 0 })).toMatchObject({
+      category: 'equipment',
+      classification: 'metadata',
+      subtype: '未收录新兵器',
+    });
+    expect(classify('无标签武器', [], { itemSource: 'weapon', itemSubType: 0 })).toMatchObject({
+      category: 'equipment',
+      classification: 'metadata',
+      subtype: '武器',
+    });
+    expect(classify('无标签护腕', [], { itemSource: 'armor', itemSubType: 10 })).toMatchObject({
+      category: 'equipment',
+      classification: 'metadata',
+      subtype: '护腕',
+    });
+  });
+
+  it('distinguishes real pets (trinket SubType=19) from pendants, cloaks, masks, and horse gear', () => {
+    expect(classify('炽虎', ['其他'], { itemSource: 'trinket', itemSubType: 19, isEquip: true })).toMatchObject({
+      category: 'pet',
+      classification: 'metadata',
+      subtype: '宠物',
+    });
+    expect(classify('兔每每', [], { itemSource: 'trinket', itemSubType: 11, isEquip: true })).toMatchObject({
+      category: 'specialDrop',
+      classification: 'metadata',
+      subtype: '腰部挂件',
+    });
+    expect(classify('霜礼冰镞', [], { itemSource: 'trinket', itemSubType: 14, isEquip: true })).toMatchObject({
+      category: 'specialDrop',
+      classification: 'metadata',
+      subtype: '背部挂件',
+    });
+    expect(classify('众相无我', [], { itemSource: 'trinket', itemSubType: 17, isEquip: true })).toMatchObject({
+      category: 'specialDrop',
+      classification: 'metadata',
+      subtype: '面部挂件',
+    });
+    expect(classify('白鬼血泣', [], { itemSource: 'trinket', itemSubType: 22, isEquip: true })).toMatchObject({
+      category: 'specialDrop',
+      classification: 'metadata',
+      subtype: '披风',
+    });
+    expect(classify('御马踏金·鞍饰', [], { itemSource: 'trinket', itemSubType: 23, isEquip: true })).toMatchObject({
+      category: 'specialDrop',
+      classification: 'metadata',
+      subtype: '坐骑马具',
+    });
+    expect(classify('锁心翎', [], { itemSource: 'trinket', itemSubType: 30, isEquip: true })).toMatchObject({
+      category: 'specialDrop',
+      classification: 'metadata',
+      subtype: '饰物',
+    });
+    expect(classify('踏炎乌骓·腾云', [], { itemSource: 'trinket', itemSubType: 15, isEquip: true })).toMatchObject({
+      category: 'specialDrop',
+      classification: 'metadata',
+      subtype: '坐骑',
+    });
+  });
+
+  it('classifies big enchants (other Genre=7) even when carrying armor TypeLabels', () => {
+    expect(classify('定尘血石·御·腰', ['腰带'], { itemSource: 'other', itemGenre: 7, aucGenre: 13 })).toMatchObject({
+      category: 'bigEnchant',
+      classification: 'metadata',
+      subtype: '腰带',
+    });
+    expect(classify('白虹贯岩·戒指（根骨）', ['上衣'], { itemSource: 'other', itemGenre: 7, aucGenre: 13 })).toMatchObject({
+      category: 'bigEnchant',
+      classification: 'metadata',
+      subtype: '上衣',
+    });
+    expect(classify('瑶池灵玉·伤·武', ['武器'], { itemSource: 'other', itemGenre: 7, aucGenre: 13 })).toMatchObject({
+      category: 'bigEnchant',
+      classification: 'metadata',
+      subtype: '武器',
+    });
+    expect(classify('流纹磨石', ['武器'], { itemSource: 'other', itemGenre: 3, aucGenre: 13 })).toMatchObject({
+      category: 'smallEnchant',
+      classification: 'metadata',
+      subtype: '武器',
+    });
+  });
+
+  it('activates task items via isQuest / Genre=2 while keeping specialWeapon & currency whitelists higher', () => {
+    expect(classify('墨家机关齿轮', [], { itemSource: 'other', itemGenre: 2, isQuest: true })).toMatchObject({
+      category: 'task',
+      classification: 'metadata',
+      subtype: '任务物品',
+    });
+    expect(classify('火正令牌', ['其他'], { itemSource: 'other', itemGenre: 2, isQuest: true })).toMatchObject({
+      category: 'specialWeapon',
+    });
+    expect(classify('养心丹', ['其他'], { itemSource: 'other', itemGenre: 2, isQuest: true })).toMatchObject({
+      category: 'currency',
+    });
+  });
+
+  it('classifies other Genre=5/18/20/21/22/24(ST=2) and exchange SubType=6 accurately', () => {
+    expect(classify('踏清辉', [], { itemSource: 'other', itemGenre: 5 })).toMatchObject({ category: 'specialDrop', classification: 'metadata' });
+    expect(classify('玄缘番锦袍', [], { itemSource: 'other', itemGenre: 18, itemSubType: 2 })).toMatchObject({ category: 'specialDrop', classification: 'metadata' });
+    expect(classify('天工机关木桩', ['景观'], { itemSource: 'other', itemGenre: 20, itemSubType: 1, aucGenre: 21 })).toMatchObject({ category: 'furniture', classification: 'metadata' });
+    expect(classify('象心灵犀', [], { itemSource: 'other', itemGenre: 21 })).toMatchObject({ category: 'specialDrop', classification: 'metadata' });
+    expect(classify('头顶表情【爆炸】', [], { itemSource: 'other', itemGenre: 22 })).toMatchObject({ category: 'specialDrop', classification: 'metadata' });
+    expect(classify('《冰心诀·秘卷》', [], { itemSource: 'other', itemGenre: 24, itemSubType: 2, aucGenre: 24 })).toMatchObject({ category: 'companion', classification: 'metadata' });
+    expect(classify('剑茗帽·霸刀', [], { itemSource: 'other', itemSubType: 6 })).toMatchObject({ category: 'equipmentExchange', classification: 'metadata', subtype: '帽子' });
+    expect(classify('兄弟宴', ['食物'], { itemSource: 'other', itemGenre: 14, itemSubType: 6, aucGenre: 9 })).toMatchObject({ category: 'consumable', classification: 'metadata' });
+  });
+
+  it('maps AucGenre accurately including 22 -> specialDrop (no longer pet)', () => {
+    expect(classify('如愿', [], { itemSource: 'other', aucGenre: 22 })).toMatchObject({ category: 'specialDrop' });
+    expect(classify('切玉骨', [], { itemSource: 'other', itemGenre: 3, aucGenre: 10 })).toMatchObject({ category: 'material' });
+    expect(classify('挂件包·背部', [], { itemSource: 'other', itemGenre: 3, aucGenre: 6 })).toMatchObject({ category: 'material' });
+    expect(classify('伍级五彩石', [], { itemSource: 'other', itemGenre: 8, aucGenre: 15 })).toMatchObject({ category: 'material' });
+    expect(classify('缝纫配方箱', [], { itemSource: 'other', itemGenre: 3, aucGenre: 8 })).toMatchObject({ category: 'recipe' });
+    expect(classify('门派秘笈', [], { itemSource: 'other', itemGenre: 3, aucGenre: 7 })).toMatchObject({ category: 'recipe' });
+    expect(classify('中品护心散', [], { itemSource: 'other', itemGenre: 1, aucGenre: 9 })).toMatchObject({ category: 'consumable' });
+  });
+});
+
+describe('TypeLabel primary classification fallback (no itemSource)', () => {
   it.each([
     ['傲霜刀', 'equipment'],
     ['帽子', 'equipment'],
-    ['材料', 'material'],
-    ['五行石', 'material'],
-    ['背部挂件', 'specialDrop'],
-    ['坐骑', 'specialDrop'],
-    ['道学', 'recipe'],
-    ['杂集', 'recipe'],
-    ['家具', 'furniture'],
-    ['建筑', 'furniture'],
-    ['武器', 'smallEnchant'],
-    ['物品强化', 'bigEnchant'],
     ['长兵', 'equipment'],
     ['折扇', 'equipment'],
     ['牵丝轮', 'equipment'],
+    ['材料', 'material'],
+    ['五行石', 'material'],
+    ['背部挂件', 'specialDrop'],
     ['披风', 'specialDrop'],
     ['饰物', 'specialDrop'],
     ['坐骑鞍具', 'specialDrop'],
@@ -31,10 +145,13 @@ describe('TypeLabel primary classification', () => {
     ['头饰', 'specialDrop'],
     ['外观', 'specialDrop'],
     ['外观礼盒', 'specialDrop'],
-    ['特殊材料', 'material'],
-    ['铸造', 'material'],
-    ['缝纫', 'material'],
-    ['包裹', 'material'],
+    ['坐骑', 'specialDrop'],
+    ['道学', 'recipe'],
+    ['杂集', 'recipe'],
+    ['家具', 'furniture'],
+    ['建筑', 'furniture'],
+    ['武器', 'smallEnchant'],
+    ['物品强化', 'bigEnchant'],
     ['丹药', 'consumable'],
     ['侠客养成', 'companion'],
   ] as const)('maps %s to %s', (typeLabel, category) => {
@@ -46,7 +163,7 @@ describe('TypeLabel primary classification', () => {
     });
   });
 
-  it('does not apply name rules to a non-other unknown TypeLabel', () => {
+  it('does not apply name rules to a non-other unknown TypeLabel without itemSource', () => {
     expect(classify('这件物品玄晶', ['上游新标签'])).toMatchObject({
       category: 'unknown',
       classification: 'unknown',
@@ -61,126 +178,27 @@ describe('TypeLabel primary classification', () => {
   });
 });
 
-describe('TypeLabel=其他 guard and secondary rules', () => {
-  it('requires the raw TypeLabel array to be exactly one 其他', () => {
-    expect(classify('普通掉落', [])).toMatchObject({ category: 'unknown', classification: 'type-label-missing-fallback' });
-    expect(classify('普通掉落', ['其他', '其他'])).toMatchObject({ category: 'unknown', classification: 'unknown' });
-    expect(classify('普通掉落', ['其他', '未收录标签'])).toMatchObject({ category: 'unknown', classification: 'unknown' });
-    expect(classify('普通掉落', [' 其他'])).toMatchObject({ category: 'unknown', classification: 'unknown' });
-  });
-
-  it('recognizes a pet from equip metadata without a usable slot before name rules', () => {
-    expect(classify('一件玄晶宠物', ['其他'], { isEquip: true })).toMatchObject({ category: 'pet', classification: 'type-label-other-rule' });
-    expect(classify('一件玄晶宠物', ['其他'], { isEquip: true, slots: ['unknown'] })).toMatchObject({ category: 'pet' });
-    expect(classify('一件玄晶宠物', ['其他'], { isEquip: true, slot: '' })).toMatchObject({ category: 'pet' });
-    expect(classify('一件玄晶', ['其他'], { isEquip: true, slot: 'head' })).toMatchObject({ category: 'bigIron' });
-  });
-
-  it.each([
-    ['玄晶', 'bigIron'],
-    ['陨铁', 'smallIron'],
-  ] as const)('maps a name ending in %s to %s', (suffix, category) => {
-    expect(classify(`物品${suffix}`, ['其他'])).toMatchObject({ category, classification: 'type-label-other-rule' });
-  });
-
-  it.each([
-    ['秘境宝藏·空城殿·上·奇', 'equipmentExchange'],
-    ['三宿岩·戒', 'equipmentExchange'],
-    ['三宿·任意名称', 'equipmentExchange'],
-    ['神兵玉匣·长歌', 'equipmentExchange'],
-    ['秘境宝藏碎片·上衣', 'equipmentExchange'],
-  ] as const)('maps exchange prefix/name %s to %s', (name, category) => {
-    expect(classify(name, ['其他'])).toMatchObject({ category, classification: 'type-label-other-rule' });
-  });
-
-  it('recognizes a set + equipment part + school structure', () => {
-    expect(classify('蚩灵护腕·霸刀', ['其他'])).toMatchObject({ category: 'equipmentExchange' });
-    expect(classify('套装·上衣·七秀', ['其他'])).toMatchObject({ category: 'equipmentExchange' });
-    expect(classify('蚩灵·不存在门派', ['其他'])).toMatchObject({ category: 'specialDrop' });
-  });
-
-  it.each([
-    '三宿岩·项链',
-    '探幽宝藏·武器',
-    '探幽宝藏·首饰',
-    '焕彩玉·鞋子',
-    '超拔之玉·帽',
-    '烛天帽·精制',
-    '蚩灵护腕·霸刀',
-    '焕彩玉·上装',
-    '焕彩石·头/腕/腰',
-    '探幽宝藏·防具',
-  ])('recognizes an equipment-part token in %s', (name) => {
-    expect(classify(name, ['其他'])).toMatchObject({ category: 'equipmentExchange' });
-  });
-
-  it('uses specialDrop as the final other-label fallback', () => {
-    expect(classify('没有规则命中的掉落', ['其他'])).toMatchObject({
-      category: 'specialDrop',
-      classification: 'type-label-other-rule',
-    });
-  });
-});
-
-describe('missing TypeLabel positive fallback', () => {
-  it.each([
-    ['破军衣·七秀', 'equipmentExchange'],
-    ['秘境宝藏·空城殿·上·奇', 'equipmentExchange'],
-    ['三宿岩·戒', 'equipmentExchange'],
-    ['神兵玉匣·天极帽', 'equipmentExchange'],
-    ['秘境宝藏碎片·英雄一之窟', 'equipmentExchange'],
-    ['焕彩玉·鞋子', 'equipmentExchange'],
-  ] as const)('uses exchange rules for %s', (name, category) => {
-    expect(classify(name, [])).toMatchObject({
-      category,
-      classification: 'type-label-missing-fallback',
-      typeLabels: [],
-    });
-  });
-
-  it('recognizes the current 刀宗 school in the set structure', () => {
-    expect(classify('鹤梦帽·刀宗', [])).toMatchObject({
-      category: 'equipmentExchange',
-      classification: 'type-label-missing-fallback',
-    });
-  });
-
+describe('minimal name fallbacks and whitelists', () => {
   it.each([
     ['飞仙玄晶', 'bigIron'],
     ['鸣沙陨铁', 'smallIron'],
-  ] as const)('uses the iron suffix rule for missing TypeLabel %s', (name, category) => {
-    expect(classify(name, [])).toMatchObject({
-      category,
-      classification: 'type-label-missing-fallback',
-      typeLabels: [],
-    });
+    ['天机残卷（上衣）·夜守', 'bigEnchant'],
+    ['天机残页（腰带）·逐虎', 'bigEnchant'],
+    ['天机玉轴（鞋子）·琴', 'bigEnchant'],
+    ['天机附魔·上衣·骨（壹）', 'bigEnchant'],
+    ['宝具玉匣·英雄夜守孤城·极', 'equipmentExchange'],
+    ['神兵玉匣·长歌', 'equipmentExchange'],
+    ['秘境宝藏·空城殿·上·奇', 'equipmentExchange'],
+    ['三宿岩·戒', 'equipmentExchange'],
+    ['蚩灵护腕·霸刀', 'equipmentExchange'],
+    ['神兵砺石·挑战风雷刀谷', 'specialWeapon'],
+    ['百兵秘匣', 'specialWeapon'],
+    ['炎枪重黎', 'specialWeapon'],
+    ['九花玉露散', 'currency'],
+  ] as const)('classifies %s as %s', (name, category) => {
+    expect(classify(name, [])).toMatchObject({ category });
   });
 
-  it('recognizes a pet from missing TypeLabel equipment metadata', () => {
-    expect(classify('大眼崽', [], { isEquip: true, slots: ['unknown'] })).toMatchObject({
-      category: 'pet',
-      classification: 'type-label-missing-fallback',
-      typeLabels: [],
-    });
-  });
-
-  it('keeps an unmatched missing TypeLabel item unclassified', () => {
-    expect(classify('没有规则命中的掉落', [])).toMatchObject({
-      category: 'unknown',
-      classification: 'type-label-missing-fallback',
-      typeLabels: [],
-    });
-  });
-
-  it('does not let an empty label mixed with another unknown label trigger name rules', () => {
-    expect(classify('秘境宝藏·空城殿·上·奇', ['', '上游新标签'])).toMatchObject({
-      category: 'unknown',
-      classification: 'unknown',
-    });
-  });
-});
-
-describe('classification purity and raw-label preservation', () => {
   it('does not mutate or normalize the caller TypeLabel array', () => {
     const labels = ['其他'] as const;
     const result = classify('普通掉落', labels);
@@ -189,135 +207,18 @@ describe('classification purity and raw-label preservation', () => {
     expect(labels).toEqual(['其他']);
   });
 
-  it('does not misclassify a non-other name containing 玄晶', () => {
-    expect(classify('普通玄晶名称', ['未知上游标签'])).toMatchObject({ category: 'unknown' });
-  });
-});
-
-describe('specialWeapon classification (特效武器/胚子/升级道具)', () => {
-  it('classifies sect special weapons and pre-weapons as specialWeapon while preserving equipment subtype', () => {
-    expect(classify('血影天宇舞姬', ['双兵'])).toMatchObject({
-      category: 'specialWeapon',
-      classification: 'type-label',
-      subtype: '双兵',
-      typeLabels: ['双兵'],
+  it('keeps an unmatched missing TypeLabel item unclassified and falls back 其他 to specialDrop', () => {
+    expect(classify('没有规则命中的掉落', [])).toMatchObject({
+      category: 'unknown',
+      classification: 'type-label-missing-fallback',
     });
-    expect(classify('蝎心忘情', ['毒经'])).toMatchObject({
-      category: 'specialWeapon',
-      classification: 'type-label',
-      subtype: '毒经',
-    });
-    expect(classify('炎枪重黎', ['长兵'])).toMatchObject({
-      category: 'specialWeapon',
-      classification: 'type-label',
-      subtype: '长兵',
-    });
-    expect(classify('五相斩', ['傲霜刀'])).toMatchObject({
-      category: 'specialWeapon',
-      classification: 'type-label',
-      subtype: '傲霜刀',
-    });
-  });
-
-  it('classifies quest tokens and upgrade items with 其他 or empty TypeLabel as specialWeapon', () => {
-    expect(classify('天玄冰', ['其他'])).toMatchObject({
-      category: 'specialWeapon',
+    expect(classify('没有规则命中的掉落', ['其他'])).toMatchObject({
+      category: 'specialDrop',
       classification: 'type-label-other-rule',
     });
-    expect(classify('火正令牌', ['其他'])).toMatchObject({
-      category: 'specialWeapon',
-      classification: 'type-label-other-rule',
-    });
-    expect(classify('陨海晶', [])).toMatchObject({
-      category: 'specialWeapon',
-      classification: 'type-label-missing-fallback',
-    });
-  });
-
-  it('classifies currency/numeric items (pills, vouchers, tea cakes) into currency', () => {
-    expect(classify('九花玉露散', ['其他'])).toMatchObject({
-      category: 'currency',
-      classification: 'type-label-other-rule',
-    });
-    expect(classify('匡义符·月', ['其他'])).toMatchObject({
-      category: 'currency',
-      classification: 'type-label-other-rule',
-    });
-    expect(classify('炼气丸', [])).toMatchObject({
-      category: 'currency',
-      classification: 'type-label-missing-fallback',
-    });
-    expect(classify('维峰丹', [])).toMatchObject({
-      category: 'currency',
-      classification: 'type-label-missing-fallback',
-    });
-    expect(classify('上品茶饼·兑', [])).toMatchObject({
-      category: 'currency',
-      classification: 'type-label-missing-fallback',
-    });
-  });
-
-  it('classifies companion skill scrolls into companion', () => {
-    expect(classify('《冰心诀·秘卷》', [])).toMatchObject({
-      category: 'companion',
-      classification: 'type-label-missing-fallback',
-    });
-    expect(classify('《纵横之剑·捭》', [])).toMatchObject({
-      category: 'companion',
-      classification: 'type-label-missing-fallback',
-    });
-  });
-});
-
-
-describe('AucGenre structured signals', () => {
-  it('classifies AucGenre=22 as pet even without IsEquip or slot evidence', () => {
-    // 上游把宠物装备/礼盒也归在 22，这些物品缺少 IsEquip 与装槽信息，旧规则会漏判成 unknown
-    expect(classify('如愿', [], { aucGenre: 22, aucSubType: 4 })).toMatchObject({
-      category: 'pet',
-      classification: 'type-label-missing-fallback',
-      subtype: '宠物',
-    });
-    expect(classify('帝煞玄甲', [], { aucGenre: 22, aucSubType: 5 })).toMatchObject({ category: 'pet' });
-  });
-
-  it('keeps the IsEquip fallback for pets whose AucGenre is null', () => {
-    expect(classify('三相枢', [], { isEquip: true, slots: ['unknown'] })).toMatchObject({ category: 'pet' });
-    expect(classify('三相枢', [], { isEquip: true })).toMatchObject({ category: 'pet' });
-  });
-
-  it('does not treat AucGenre=20 as an exchange signal', () => {
-    // 实测 genre 20 是「其他」容器：玄铁/玄晶/宠物/特效武器都落在 20，
-    // 兑换牌判定必须继续依赖名称规则。
-    expect(classify('乌金陨铁', ['其他'], { aucGenre: 20, aucSubType: 2 })).toMatchObject({ category: 'smallIron' });
-    expect(classify('大眼崽', ['其他'], { aucGenre: 20, aucSubType: 2, isEquip: true })).toMatchObject({ category: 'pet' });
-    // 无名称证据时必须回落到「其他」兜底，而不是被 genre 20 误判成兑换牌
-    expect(classify('某个普通杂项', ['其他'], { aucGenre: 20, aucSubType: 2 }).category).not.toBe('equipmentExchange');
-  });
-
-  it('derives an armor subtype from AucGenre when TypeLabel is missing', () => {
-    expect(classify('某件无标签护腕', [], { aucGenre: 3, aucSubType: 6 })).toMatchObject({
-      category: 'equipmentExchange',
-      subtype: '护腕',
-    });
-    expect(classify('某件无标签戒指', [], { aucGenre: 4, aucSubType: 2 })).toMatchObject({ subtype: '戒指' });
-  });
-
-  it('prefers the authoritative TypeLabel over the genre-derived part name', () => {
-    expect(classify('万槊枪', ['长兵类'], { aucGenre: 1, aucSubType: 2 })).toMatchObject({
-      category: 'equipment',
-      subtype: '长兵类',
-    });
-  });
-
-  it('falls back to a category default subtype when no label or genre is available', () => {
-    expect(classify('炎枪重黎', ['其他'])).toMatchObject({ category: 'specialWeapon', subtype: '特效武器' });
-    expect(classify('七煞', [], { isEquip: true })).toMatchObject({ category: 'pet', subtype: '宠物' });
   });
 
   it('never writes the sentinel 其他 as subtype', () => {
-    const result = classify('某件兑换牌·戒指', ['其他'], { aucGenre: 20 });
-    expect(result.subtype).not.toBe('其他');
+    expect(classify('某件兑换牌·戒指', ['其他'], { aucGenre: 20 }).subtype).not.toBe('其他');
   });
 });
-

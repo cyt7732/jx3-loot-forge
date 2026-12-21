@@ -1,4 +1,4 @@
-import type { ItemCategory } from '../domain/types';
+import type { CatalogItemSource, ItemCategory } from '../domain/types';
 
 /**
  * 唯一一份物品分类实现（分类器核心）。
@@ -11,12 +11,12 @@ import type { ItemCategory } from '../domain/types';
  * （Node ESM 对裸 JSON import 需要 import attribute，故不能写在核心模块里。）
  */
 
-/** 分类结果来源。两个 `type-label*` 之外的值仅为兼容旧快照保留。 */
+/** 分类结果来源。 */
 export type ClassificationSource =
+  | 'metadata'
   | 'type-label'
   | 'type-label-other-rule'
   | 'type-label-missing-fallback'
-  | 'metadata'
   | 'name-fallback'
   | 'unknown';
 
@@ -27,7 +27,15 @@ export type ClassificationInput = {
   isEquip?: boolean;
   slot?: string;
   slots?: readonly string[];
-  /** 上游结构化字段：拍卖/装备大类（1 武器、2 投掷、3 防具、4 首饰、22 宠物…）。 */
+  /** 上游客户端底层表来源（weapon / armor / trinket / other）。 */
+  itemSource?: CatalogItemSource;
+  /** 上游客户端底层 Genre（仅 Source=other 有效）。 */
+  itemGenre?: number;
+  /** 上游客户端底层 SubType。 */
+  itemSubType?: number;
+  /** 上游任务物品标记。 */
+  isQuest?: boolean;
+  /** 上游结构化字段：拍卖/装备大类（1 武器、6 包裹、7 秘笈、8 配方、9 药品食物、10 材料、12 书籍、13 附魔、15 宝石、21 家具、22 外观…）。 */
   aucGenre?: number;
   /** 上游结构化字段：AucGenre 下的子类序数。 */
   aucSubType?: number;
@@ -42,32 +50,43 @@ export type ClassificationResult = {
   typeLabels: string[];
 };
 
+type TrinketRuleEntry = {
+  category: ItemCategory;
+  slot?: string;
+  subtype?: string;
+};
+
+type GenreRuleEntry = {
+  category: ItemCategory;
+  subtype?: string;
+};
+
 export type ClassificationRules = {
   otherTypeLabel: string;
+  armorSubTypeSlots?: Record<string, string>;
+  weaponSubTypeSlots?: Record<string, string>;
+  weaponSubTypeLabels?: Record<string, string>;
+  trinketSubTypes?: Record<string, TrinketRuleEntry>;
+  otherGenreCategories?: Record<string, GenreRuleEntry>;
+  /** AucGenre → 分类。 */
+  aucGenreCategories?: Record<string, ItemCategory>;
+  /** AucGenre → slot；或 AucGenre → { AucSubType → slot }。 */
+  aucGenreSlots?: Record<string, string | Record<string, string>>;
+  /** slot → 中文部位名，用于把结构化字段翻译成展示类型。 */
+  slotLabels?: Record<string, string>;
   primaryTypeLabels: Partial<Record<ItemCategory, readonly string[]>>;
   /**
    * TypeLabel 后缀 → 分类。用于上游用「门派秘笈」「各类配方」等前缀变体表达同一类物品的场景，
    * 不必逐条枚举（如 万花秘笈 / 铸造配方 / 缝纫配方 …）。
    */
   typeLabelSuffixCategories?: Record<string, ItemCategory>;
-  /** AucGenre → 分类（目前仅 22 → pet 是可靠信号）。 */
-  aucGenreCategories?: Record<string, ItemCategory>;
-  /** AucGenre → slot；或 AucGenre → { AucSubType → slot }。 */
-  aucGenreSlots?: Record<string, string | Record<string, string>>;
-  /** TypeLabel → slot（AucGenre 缺失时的回退）。 */
-  typeLabelSlots?: Record<string, string>;
-  /** 判定为武器的 TypeLabel 集合（AucGenre 缺失时的回退）。 */
-  weaponTypeLabels?: readonly string[];
-  /** slot → 中文部位名，用于把结构化字段翻译成展示类型。 */
-  slotLabels?: Record<string, string>;
   secondaryRules: {
-    petWhenEquipWithoutExplicitSlot: boolean;
     /** 部位词 → 标准部位名；用于「名称里带部位」但无其它证据的兑换牌。 */
     partTokenLabels?: Record<string, string>;
-    unknownSlotValues: readonly string[];
-    companionItemNames?: readonly string[];
     currencyItemNames?: readonly string[];
     specialWeaponNames: readonly string[];
+    specialWeaponPrefixes?: readonly string[];
+    bigEnchantPrefixes?: readonly string[];
     nameSuffixes: {
       bigIron: string;
       smallIron: string;
@@ -82,9 +101,12 @@ export type ClassificationRules = {
 const CATEGORY_DEFAULT_SUBTYPE: Partial<Record<ItemCategory, string>> = {
   pet: '宠物',
   specialWeapon: '特效武器',
+  bigEnchant: '大附魔',
+  task: '任务物品',
+  companion: '侠客养成',
 };
 
-/** 从结构化字段解析 slot；AucGenre 缺失或不认识时返回 undefined。 */
+/** 从 AucGenre / AucSubType 解析 slot；缺失或不认识时返回 undefined。 */
 export function slotFromAucGenre(
   rules: ClassificationRules,
   aucGenre?: number,
@@ -98,21 +120,37 @@ export function slotFromAucGenre(
   return genreEntry[String(aucSubType)];
 }
 
+/**
+ * 统一从元数据解析装备槽位（非装备返回 undefined）：
+ * 优先客户端底层 Source + SubType，缺失时回退 AucGenre + AucSubType。
+ */
+export function slotFromMetadata(
+  rules: ClassificationRules,
+  input: Pick<ClassificationInput, 'isEquip' | 'itemSource' | 'itemSubType' | 'aucGenre' | 'aucSubType'>,
+): string | undefined {
+  if (input.isEquip !== true) return undefined;
+  const subKey = input.itemSubType !== undefined && input.itemSubType !== null ? String(input.itemSubType) : undefined;
+  if (subKey !== undefined) {
+    if (input.itemSource === 'armor') {
+      const slot = rules.armorSubTypeSlots?.[subKey];
+      if (slot) return slot;
+    } else if (input.itemSource === 'weapon') {
+      const slot = rules.weaponSubTypeSlots?.[subKey];
+      if (slot) return slot;
+    } else if (input.itemSource === 'trinket') {
+      const slot = rules.trinketSubTypes?.[subKey]?.slot;
+      if (slot) return slot;
+    }
+  }
+  return slotFromAucGenre(rules, input.aucGenre, input.aucSubType);
+}
+
 export function createClassifier(rules: ClassificationRules) {
   const specialWeaponSet = new Set(rules.secondaryRules.specialWeaponNames);
-  const companionItemSet = new Set(rules.secondaryRules.companionItemNames ?? []);
   const currencyItemSet = new Set(rules.secondaryRules.currencyItemNames ?? []);
-  const unknownSlotValues = new Set(rules.secondaryRules.unknownSlotValues.map((value) => value.toLocaleLowerCase()));
+  const specialWeaponPrefixes = rules.secondaryRules.specialWeaponPrefixes ?? [];
+  const bigEnchantPrefixes = rules.secondaryRules.bigEnchantPrefixes ?? [];
   const partTokens = [...rules.secondaryRules.equipmentPartTokens].sort((left, right) => right.length - left.length);
-
-  function hasExplicitSlot(input: ClassificationInput): boolean {
-    const values = [input.slot, ...(input.slots ?? [])];
-    return values.some((value) => {
-      if (typeof value !== 'string') return false;
-      const normalized = value.trim().toLocaleLowerCase();
-      return normalized.length > 0 && !unknownSlotValues.has(normalized);
-    });
-  }
 
   function endsWithEquipmentPart(value: string): string | undefined {
     return partTokens.find((token) => value.endsWith(token));
@@ -138,11 +176,7 @@ export function createClassifier(rules: ClassificationRules) {
     return rules.slotLabels?.[slot];
   }
 
-  /**
-   * 名称部位词 → 展示类型。
-   * 仅用于兑换牌：它们中不少既无 TypeLabel、也无 AucGenre、Desc 里也没有目标链接
-   * （例如「三宿岩·戒」「儒风帽·凌雪阁」），但名称本身就带部位。
-   */
+  /** 名称部位词 → 展示类型（仅用于无标签兑换牌）。 */
   function subtypeFromNameParts(name: string): string | undefined {
     const tokenLabels = rules.secondaryRules.partTokenLabels;
     if (!tokenLabels) return undefined;
@@ -151,34 +185,6 @@ export function createClassifier(rules: ClassificationRules) {
       if (token) return tokenLabels[token];
     }
     return undefined;
-  }
-
-  function secondaryCategory(input: ClassificationInput, allowSpecialDropFallback: boolean): ItemCategory | undefined {
-    const { secondaryRules } = rules;
-
-    // 1. 结构化字段最优先：AucGenre 明确给出的大类（目前只有 22 → pet 足够可靠）。
-    //    它能修正「宠物装备/礼盒」这类没有 TypeLabel、又没有装槽信息的漏判。
-    if (input.aucGenre !== undefined && input.aucGenre !== null) {
-      const genreCategory = rules.aucGenreCategories?.[String(input.aucGenre)];
-      if (genreCategory) return genreCategory;
-    }
-
-    // 2. 可装备但没有可用装槽 = 宠物（名称启发式的历史主判据）。
-    if (secondaryRules.petWhenEquipWithoutExplicitSlot && input.isEquip === true && !hasExplicitSlot(input)) {
-      return 'pet';
-    }
-
-    if (input.name.endsWith(secondaryRules.nameSuffixes.bigIron)) return 'bigIron';
-    if (input.name.endsWith(secondaryRules.nameSuffixes.smallIron)) return 'smallIron';
-
-    if (secondaryRules.equipmentExchangePrefixes.some((prefix) => input.name.startsWith(prefix))) {
-      return 'equipmentExchange';
-    }
-
-    if (isSetAndSchoolName(input.name)) return 'equipmentExchange';
-    if (hasEquipmentPartSegment(input.name)) return 'equipmentExchange';
-
-    return allowSpecialDropFallback ? 'specialDrop' : undefined;
   }
 
   return function classifyItem(input: ClassificationInput): ClassificationResult {
@@ -193,27 +199,29 @@ export function createClassifier(rules: ClassificationRules) {
     const isMissingTypeLabel = typeLabels.length === 0 || typeLabels.every((label) => label.trim().length === 0);
     const hasAmbiguousLabels = meaningfulLabels.length > 1;
 
-    /** 类型回退链：显式 TypeLabel → 结构化部位 → 兑换牌名称部位词 → 大类默认值。 */
-    const resolveSubtype = (category: ItemCategory): string | undefined => {
+    const resolveSubtype = (category: ItemCategory, fallbackSubtype?: string): string | undefined => {
       if (hasAmbiguousLabels) return undefined;
       return explicitSubtype
+        ?? fallbackSubtype
         ?? subtypeFromAucGenre(input)
         ?? (category === 'equipmentExchange' ? subtypeFromNameParts(normalizedName) : undefined)
         ?? CATEGORY_DEFAULT_SUBTYPE[category];
     };
 
-    const finish = (category: ItemCategory, classification: ClassificationSource): ClassificationResult => {
-      const subtype = resolveSubtype(category);
+    const finish = (
+      category: ItemCategory,
+      classification: ClassificationSource,
+      fallbackSubtype?: string,
+    ): ClassificationResult => {
+      const subtype = resolveSubtype(category, fallbackSubtype);
       return { category, classification, ...(subtype ? { subtype } : {}), typeLabels };
     };
 
-    // 名称白名单优先级最高（特效武器含其升级道具 / 侠客秘卷 / 货币，均无结构化字段可依）。
-    if (specialWeaponSet.has(normalizedName) || companionItemSet.has(normalizedName) || currencyItemSet.has(normalizedName)) {
-      const category: ItemCategory = specialWeaponSet.has(normalizedName)
-        ? 'specialWeapon'
-        : companionItemSet.has(normalizedName)
-          ? 'companion'
-          : 'currency';
+    // 1. 精确白名单层（API 无统一区分字段：特效武器及其升级道具 / 货币数值道具）。
+    if (
+      specialWeaponSet.has(normalizedName)
+      || specialWeaponPrefixes.some((prefix) => normalizedName.startsWith(prefix))
+    ) {
       const classification: ClassificationSource = explicitSubtype
         ? 'type-label'
         : isExactlyOther
@@ -221,10 +229,56 @@ export function createClassifier(rules: ClassificationRules) {
           : isMissingTypeLabel
             ? 'type-label-missing-fallback'
             : 'type-label';
-      return finish(category, classification);
+      return finish('specialWeapon', classification);
     }
 
-    // TypeLabel 主映射：命中即沿用上游权威分类与标签。
+    if (currencyItemSet.has(normalizedName)) {
+      const classification: ClassificationSource = explicitSubtype
+        ? 'type-label'
+        : isExactlyOther
+          ? 'type-label-other-rule'
+          : isMissingTypeLabel
+            ? 'type-label-missing-fallback'
+            : 'type-label';
+      return finish('currency', classification);
+    }
+
+    // 2. 客户端底层结构字段层（itemSource 存在时最权威，不怕新门派武器/新本挂件缺失 TypeLabel）。
+    const subKey = input.itemSubType !== undefined && input.itemSubType !== null ? String(input.itemSubType) : undefined;
+    if (input.itemSource === 'weapon') {
+      const fallback = (subKey !== undefined ? rules.weaponSubTypeLabels?.[subKey] : undefined) ?? '武器';
+      return finish('equipment', 'metadata', fallback);
+    }
+    if (input.itemSource === 'armor') {
+      const slot = subKey !== undefined ? rules.armorSubTypeSlots?.[subKey] : undefined;
+      const fallback = slot ? rules.slotLabels?.[slot] : undefined;
+      return finish('equipment', 'metadata', fallback);
+    }
+    if (input.itemSource === 'trinket') {
+      const entry = subKey !== undefined ? rules.trinketSubTypes?.[subKey] : undefined;
+      if (entry) return finish(entry.category, 'metadata', entry.subtype);
+    }
+    if (input.itemSource === 'other') {
+      if (input.isQuest === true || input.itemGenre === 2) {
+        return finish('task', 'metadata', '任务物品');
+      }
+      if (input.itemGenre === 24 && input.itemSubType === 2) {
+        return finish('companion', 'metadata', '侠客养成');
+      }
+      if (input.itemGenre !== undefined && input.itemGenre !== null) {
+        const genreEntry = rules.otherGenreCategories?.[String(input.itemGenre)];
+        if (genreEntry) return finish(genreEntry.category, 'metadata', genreEntry.subtype);
+      }
+      if (input.itemSubType === 6 && input.itemGenre !== 14) {
+        return finish('equipmentExchange', 'metadata', subtypeFromNameParts(normalizedName));
+      }
+      if (input.aucGenre !== undefined && input.aucGenre !== null) {
+        const genreCategory = rules.aucGenreCategories?.[String(input.aucGenre)];
+        if (genreCategory) return finish(genreCategory, 'metadata');
+      }
+    }
+
+    // 3. TypeLabel 主映射与后缀回退层（兼容无 itemSource 的旧快照与直接按标签调用）。
     for (const typeLabel of typeLabels) {
       if (!typeLabel || typeLabel === rules.otherTypeLabel) continue;
       for (const [category, labels] of Object.entries(rules.primaryTypeLabels)) {
@@ -232,7 +286,6 @@ export function createClassifier(rules: ClassificationRules) {
           return { category: category as ItemCategory, classification: 'type-label', subtype: typeLabel, typeLabels };
         }
       }
-      // 后缀规则（门派秘笈、各类配方等变体词表）
       for (const [suffix, category] of Object.entries(rules.typeLabelSuffixCategories ?? {})) {
         if (typeLabel.endsWith(suffix)) {
           return { category, classification: 'type-label', subtype: typeLabel, typeLabels };
@@ -240,17 +293,35 @@ export function createClassifier(rules: ClassificationRules) {
       }
     }
 
-    // 非「其他」且非空的未知标签：不套用任何名称规则，直接判未分类。
-    if (!isExactlyOther && !isMissingTypeLabel) {
+    // 无 itemSource 且存在非「其他」非空的未知标签：不套用名称兜底规则，直接判未分类。
+    if (!input.itemSource && !isExactlyOther && !isMissingTypeLabel) {
       return { category: 'unknown', classification: 'unknown', typeLabels };
     }
 
-    const category = secondaryCategory(input, isExactlyOther);
-    if (category === undefined) {
+    // 4. 最小名称规则兜底层（仅服务缺失标签或「其他」哨兵）。
+    if (isExactlyOther || isMissingTypeLabel) {
+      const source: ClassificationSource = isExactlyOther ? 'type-label-other-rule' : 'type-label-missing-fallback';
+
+      if (!input.itemSource && input.aucGenre !== undefined && input.aucGenre !== null) {
+        const genreCategory = rules.aucGenreCategories?.[String(input.aucGenre)];
+        if (genreCategory) return finish(genreCategory, source);
+      }
+
+      if (normalizedName.endsWith(rules.secondaryRules.nameSuffixes.bigIron)) return finish('bigIron', source);
+      if (normalizedName.endsWith(rules.secondaryRules.nameSuffixes.smallIron)) return finish('smallIron', source);
+      if (bigEnchantPrefixes.some((prefix) => normalizedName.startsWith(prefix))) return finish('bigEnchant', source);
+      if (rules.secondaryRules.equipmentExchangePrefixes.some((prefix) => normalizedName.startsWith(prefix))) {
+        return finish('equipmentExchange', source);
+      }
+      if (isSetAndSchoolName(normalizedName) || hasEquipmentPartSegment(normalizedName)) {
+        return finish('equipmentExchange', source);
+      }
+
+      if (isExactlyOther) return finish('specialDrop', 'type-label-other-rule');
       return { category: 'unknown', classification: 'type-label-missing-fallback', typeLabels };
     }
 
-    return finish(category, isExactlyOther ? 'type-label-other-rule' : 'type-label-missing-fallback');
+    return { category: 'unknown', classification: 'unknown', typeLabels };
   };
 }
 
