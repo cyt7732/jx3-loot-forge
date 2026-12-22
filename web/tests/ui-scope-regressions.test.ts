@@ -246,13 +246,32 @@ describe('v1.2.2 UI Regressions & Scope Interactions', () => {
       expect(isProtectedByUncheckedCurrentSeason(byName.get('凌踪坠')!, prot25N)).toBe(true);
       expect(isProtectedByUncheckedCurrentSeason(byName.get('探幽宝藏·武器·洛阳')!, prot25N)).toBe(true);
 
-      // 勾选 10 人普通洛阳之战 + 老本：965 装与洛阳探幽宝藏正常放行
+      // 勾选 10 人普通洛阳之战 + 老本：965 装与洛阳探幽宝藏正常放行；但穿插其中的 60 件 25 人普通 1110 装仍受保护
       const mapsWith10N = new Set<number>([...legacyMaps.map((m) => m.mapId), luoyang10N.mapId]);
       const prot10N = buildCurrentSeasonProtection(snapshot.maps, snapshot.items, 'std', mapsWith10N, new Set());
       expect(prot10N.protectedEquipLevelThreshold).toBeNull();
       expect(isProtectedByUncheckedCurrentSeason(byName.get('万槊枪')!, prot10N)).toBe(false);
       expect(isProtectedByUncheckedCurrentSeason(byName.get('凌踪坠')!, prot10N)).toBe(false);
       expect(isProtectedByUncheckedCurrentSeason(byName.get('探幽宝藏·武器·洛阳')!, prot10N)).toBe(false);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('合烁帽')!, prot10N)).toBe(true);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('授川帽')!, prot10N)).toBe(true);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('斧正冠')!, prot10N)).toBe(true);
+
+      const leaked25N = snapshot.items.filter(
+        (item) =>
+          item.category === 'equipment'
+          && item.sources.some((s) => s.mapId === luoyang10N.mapId)
+          && item.sources.some((s) => s.mapId === luoyang25N.mapId)
+          && !isProtectedByUncheckedCurrentSeason(item, prot10N),
+      );
+      expect(leaked25N).toHaveLength(0);
+
+      // 同时勾选 25 人普通洛阳之战后：合烁帽等 1110 装正常放行
+      const mapsWith10NAnd25N = new Set<number>([...mapsWith10N, luoyang25N.mapId]);
+      const prot10NAnd25N = buildCurrentSeasonProtection(snapshot.maps, snapshot.items, 'std', mapsWith10NAnd25N, new Set());
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('合烁帽')!, prot10NAnd25N)).toBe(false);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('授川帽')!, prot10NAnd25N)).toBe(false);
+      expect(isProtectedByUncheckedCurrentSeason(byName.get('斧正冠')!, prot10NAnd25N)).toBe(false);
     });
 
     it('protects origin high-level legacy-hosted current gear without false positives on <= 1270 legacy gear', () => {

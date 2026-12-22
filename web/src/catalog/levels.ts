@@ -490,6 +490,16 @@ export function buildCurrentSeasonProtection(
   };
 }
 
+function currentSeasonDifficultyTier(difficulty: string): number {
+  const groupId = classifyMapDifficulty(difficulty);
+  if (groupId === 'five') return 1;
+  if (groupId === '10-normal' || groupId === '10-hero' || groupId === '10-challenge') return 2;
+  if (groupId === '25-normal') return 3;
+  if (groupId === '25-hero') return 4;
+  if (groupId === '25-challenge') return 5;
+  return 0;
+}
+
 /**
  * 判断某件非自定义物品是否应受「未勾选当前赛季」防误伤保护（不随老本导出或被老本预设误标）。
  */
@@ -501,20 +511,31 @@ export function isProtectedByUncheckedCurrentSeason(
 
   let hasSelectedCurrentSeasonSource = false;
   let hasUnselectedCurrentSeasonSource = false;
+  let maxSelectedCurrentTier = -1;
+  let maxUnselectedCurrentTier = -1;
 
   for (const source of item.sources) {
     if (!protection.currentSeasonMapIds.has(source.mapId)) continue;
     const isSelected = protection.selectedMaps.has(source.mapId)
       || protection.selectedBosses.has(`${source.mapId}:${encodeURIComponent(source.bossName)}`);
+    const tier = currentSeasonDifficultyTier(source.difficulty);
     if (isSelected) {
       hasSelectedCurrentSeasonSource = true;
-      break;
+      if (tier > maxSelectedCurrentTier) maxSelectedCurrentTier = tier;
+    } else {
+      hasUnselectedCurrentSeasonSource = true;
+      if (tier > maxUnselectedCurrentTier) maxUnselectedCurrentTier = tier;
     }
-    hasUnselectedCurrentSeasonSource = true;
   }
 
-  // 用户已显式勾选了该物品所在的当前赛季副本/Boss，按勾选正常放行
-  if (hasSelectedCurrentSeasonSource) return false;
+  // 用户已显式勾选了该物品所在的当前赛季副本/Boss：
+  // 但若它是同时挂在「未勾选的更高难度当前赛季团本」里的穿插装备（如 10 人洛阳穿插 25 人普通 1110 装），仍予以保护
+  if (hasSelectedCurrentSeasonSource) {
+    if (item.category === 'equipment' && maxUnselectedCurrentTier > maxSelectedCurrentTier) {
+      return true;
+    }
+    return false;
+  }
 
   // 规则 1：该物品同时掉落于未勾选的当前赛季副本（保护 10 人洛阳同名装备、探幽宝藏·洛阳等）
   if (hasUnselectedCurrentSeasonSource) return true;

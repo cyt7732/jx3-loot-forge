@@ -16,6 +16,8 @@ import {
 import { buildExportBatch } from '../config/exporter';
 import { parseManagedConfig, previewImport, validateItemName } from '../config/importer';
 import { ChangelogDialog } from './ChangelogDialog';
+import { SetupWizardDialog } from './SetupWizardDialog';
+import type { WizardBuildResult } from '../domain/wizard';
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
@@ -172,6 +174,7 @@ export function LootForgeApp() {
 
   const switchClient = async (targetClient: GameClient) => {
     if (targetClient === client) return;
+    if (dialog === 'wizard') setDialog(null);
     try {
       if (hydrated && persistenceEnabled) {
         saveWorkspace(workspace, client);
@@ -306,7 +309,9 @@ export function LootForgeApp() {
     if (!dialog) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const frame = window.requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>('.modal-card button, .modal-card input, .modal-card textarea, .modal-card select')?.focus();
+      const target = document.querySelector<HTMLElement>('.modal-card [autofocus]')
+        ?? document.querySelector<HTMLElement>('.modal-card');
+      target?.focus();
     });
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -861,6 +866,45 @@ export function LootForgeApp() {
     setToast({ tone: 'success', message: `已将【${CATEGORY_LABELS[category]}】(${preview.changes.length}项) ${actionLabel[action]}，可随时撤销。` });
   };
 
+  const handleWizardComplete = (result: WizardBuildResult, autoExport: boolean) => {
+    setUndoWorkspace(workspace);
+    setWorkspace(result.workspace);
+    setFocusedScope({ type: 'all' });
+    setExpandedCategory(null);
+    setDialog(null);
+
+    if (autoExport) {
+      try {
+        const batch = buildExportBatch(result.exportNamedStates);
+        downloadBatchFile(batch.combined);
+        const skipNotes: string[] = [];
+        if (result.summary.protectedCurrentSeasonCount > 0) {
+          skipNotes.push(`${result.summary.protectedCurrentSeasonCount} 项当赛季掉落`);
+        }
+        if (result.summary.zeroPriceSkippedCount > 0) {
+          skipNotes.push(`${result.summary.zeroPriceSkippedCount} 项 0 金/单刷装备出售`);
+        }
+        setToast({
+          tone: 'success',
+          message: skipNotes.length > 0
+            ? `向导配置已应用并导出：${batch.fingerprint}（已自动避让 ${skipNotes.join('、')}）`
+            : `向导配置已应用并导出：${batch.fingerprint}`,
+        });
+      } catch (error) {
+        setToast({
+          tone: 'error',
+          message: `配置已应用，但导出失败：${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+      return;
+    }
+
+    setToast({
+      tone: 'success',
+      message: `已按向导生成配置（${result.summary.selectedMapCount} 个副本 · 出售 ${result.summary.autoSellCount} · 保护 ${result.summary.protectCount} · 跳过 ${result.summary.skipLootCount}），可继续微调或随时撤销。`,
+    });
+  };
+
   const applyScopePreset = (kind: 'farming' | 'clear' | 'lowerLevels') => {
     if (!hasScopeInView && kind !== 'lowerLevels') {
       setToast({ tone: 'warning', message: '请先在左侧选择要配置的副本或版本范围。' });
@@ -1206,6 +1250,15 @@ export function LootForgeApp() {
         <aside className="sidebar glass-panel">
           <div className="panel-heading">
             <div><span className="eyebrow">DROP SCOPE</span><h2>选择副本范围</h2></div>
+            <button
+              type="button"
+              className="button ghost compact wizard-trigger-btn"
+              disabled={!catalogIndexed}
+              title="回答 3 步问题，一键生成适合当前版本的掉落与出售配置"
+              onClick={() => setDialog('wizard')}
+            >
+              🪄 配置向导
+            </button>
           </div>
           <label className="search-box"><span aria-hidden="true">⌕</span><input value={scopeQuery} onChange={(event) => setScopeQuery(event.target.value)} placeholder="搜索版本、副本或 Boss" /></label>
           <div className="scope-actions">
@@ -1386,6 +1439,15 @@ export function LootForgeApp() {
                   <button
                     type="button"
                     className="button primary empty-quick-btn"
+                    disabled={!catalogIndexed}
+                    onClick={() => setDialog('wizard')}
+                    title="回答 3 步问题，一键生成适合当前版本的掉落与出售配置"
+                  >
+                    🪄 启动配置向导（推荐）
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost empty-quick-btn"
                     onClick={handleSelectAllOldMaps}
                     title="一键圈选所有历史前尘老秘境（涵盖炜历全系列，自动排除最新赛季秘境）"
                   >
@@ -1444,6 +1506,16 @@ export function LootForgeApp() {
       </div>
 
       {dialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}>
+        {dialog === 'wizard' && (
+          <SetupWizardDialog
+            client={client}
+            snapshot={activeSnapshot}
+            workspace={workspace}
+            onClose={() => setDialog(null)}
+            onComplete={handleWizardComplete}
+          />
+        )}
+
         {dialog === 'emptyExportWarning' && (
           <EmptyExportWarningDialog
             onClose={() => setDialog(null)}

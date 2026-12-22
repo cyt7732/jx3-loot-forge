@@ -22,7 +22,7 @@ export function ChevronIcon({ className = '' }: { className?: string }) {
 }
 
 export function Modal({ title, eyebrow, onClose, headerExtra, className, children }: { title: string; eyebrow: string; onClose: () => void; headerExtra?: ReactNode; className?: string; children: ReactNode }) {
-  return <section className={`modal-card glass-panel ${className ?? ''}`} role="dialog" aria-modal="true" aria-labelledby={`dialog-${eyebrow}`}>
+  return <section className={`modal-card glass-panel ${className ?? ''}`} role="dialog" aria-modal="true" aria-labelledby={`dialog-${eyebrow}`} tabIndex={-1}>
     <header>
       <div><span className="eyebrow">{eyebrow}</span><h2 id={`dialog-${eyebrow}`}>{title}</h2></div>
       {headerExtra}
