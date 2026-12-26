@@ -2,6 +2,33 @@
 
 本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循语义化版本规范。
 
+## [1.8.1] - 2026-12-26
+
+全面推进架构模块化与性能治理：核心排序、工作区校验与按需导出大幅提速，数据包升级为紧凑元组格式（单文件离线版降至约 1.89 MB），修复切端竞态与后台静默更新缓存问题，并完成主组件 Hook 拆解、CSS 模块化重构与回归测试补齐。
+
+### Fixed
+
+- **切端竞态与防抖跨端覆写**：修复快速切换旗舰/缘起端时异步目录加载竞态与 300ms 防抖保存将旧端工作区覆写进目标端 `localStorage` 的问题，并在切端时同步重置撤销栈、物品抽屉与导入状态；
+- **后台静默更新同日漏更与 HTTP 缓存陈旧**：修复远端数据包静默更新校验在同日更新时被误判跳过的逻辑缺陷，并为 `manifest` / 目录请求加注防缓存策略，避免被 86400s HTTP 缓存读回旧包；
+- **更新日志徽章与主区统计细节修正**：修复更新日志弹窗单选旧版本时误显「当前版本」徽章、主工作区标题副本计数误将【用户自定义】计入副本数，以及「配置向导」按钮提示仍写旧版步数（3 步→5 步）的问题；
+- **键盘无障碍与发布脚本路径修正**：为侧边栏【用户自定义】行与分类表格行补齐 `Enter` / `Space` 键盘操作支持；修正 `upload-release.mjs` 读取 `RELEASE_NOTES.md` 的产物目录路径错位。
+
+### Performance
+
+- **紧凑元组格式数据包**：数据包 `sources` 升级为紧凑元组存储（旗舰端体积 `-47.0%`、缘起端 `-53.1%`），单文件离线版 `jx3-loot-forge.html` 降至约 `1.89 MB`（`-32.8%`），并 100% 向后兼容旧格式数据包导入与校验；
+- **核心算法与校验提速**：零分配重构 `compareCodePoints` 排序函数提速约 15 倍；消除 `validateWorkspace` 重复初始化提速约 3 倍；
+- **按需单目标导出与扫描去重**：新增单目标按需 `buildExportFile` 并接入前端导出流程（导出耗时降低 55%~89%），同时消除配置向导重复品级阈值扫描与工作台重复全量遍历。
+
+### Changed
+
+- **主组件 Hook 拆解**：将 `LootForgeApp.tsx` 拆解为 `useCatalogSession`、`useScopedWorkbench`、`useModalFocusTrap` 等独立 Hook，实现全仓零 `eslint-disable`；
+- **样式表模块化重构**：将 2,907 行单体 `globals.css` 拆分为 `tokens.css`、`base.css`、`scope-tree.css`、`workbench.css`、`drawer.css`、`dialogs.css`、`wizard.css`、`responsive.css` 共 8 个模块，清理 55 个死样式与 146 组重复选择器，`!important` 从 75 降至 4，亮色主题覆写全面收敛至 `tokens.css` 四象限语义变量；
+- **构建脚本抽层与静态资源清理**：爬虫与数据维护脚本抽离 `lib/http.mjs` 与 `lib/catalog-io.mjs` 公共层；移除零引用的 `og.png`（2 MB）与重复的 `public/logo.jpg`，Logo 改由 `src/assets/logo.jpg` 经 ES import 统一引入。
+
+### Tests
+
+- **新增性能与 UI 回归测试**：新增 `core-perf.test.ts`、`ui-components.test.ts` 与 `catalog-cache.test.ts` 回归测试，全仓覆盖 15 个测试文件、273 个用例。
+
 ## [1.8.0] - 2026-12-22
 
 新增 5 步交互式「配置向导」，回答几个直观问题即可一键生成并导出配置；同步加固当前赛季跨难度穿插装备防误伤保护，避免勾选 10 人本时误卖穿插掉落的 25 人普通装备。

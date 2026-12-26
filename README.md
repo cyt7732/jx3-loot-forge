@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="web/public/logo.jpg" alt="剑网3掉落工坊 Logo" width="120" style="border-radius: 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.35);" />
+<img src="web/src/assets/logo.jpg" alt="剑网3掉落工坊 Logo" width="120" style="border-radius: 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.35);" />
 
 # 剑网3掉落工坊
 
