@@ -1,0 +1,81 @@
+/* ============================================================
+   Responsive Breakpoints & Motion Accessibility (Always Last)
+   ============================================================ */
+
+@media (max-width: 1280px) {
+  .header-actions .data-badge { display: none; }
+}
+
+@media (max-width: 1100px) {
+  .workspace { grid-template-columns: clamp(240px, 27vw, 290px) minmax(0, 1fr); }
+  .summary-grid { grid-template-columns: 1fr 1fr; }
+  .summary-grid .split-sell { grid-column: span 2; }
+}
+
+@media (max-width: 900px) {
+  .app-shell { width: min(calc(100% - 24px), 820px); padding-top: 14px; }
+  .topbar { align-items: flex-start; flex-wrap: wrap; }
+  .brand-block { flex-shrink: 1; min-width: 0; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: static; min-width: 0; min-height: 0; height: auto; max-height: none; }
+  .dungeon-tree { flex: 0 1 auto; min-width: 0; max-width: 100%; max-height: min(48vh, 520px); overflow-y: auto; overflow-x: hidden; }
+  .summary-grid { grid-template-columns: 1fr; }
+  .summary-grid .split-sell { grid-column: auto; }
+  .category-strategy-table { overflow-x: auto; }
+  .cat-strat-row { min-width: 620px; }
+  .drawer-item-list .item-row,
+  .cat-drawer-sticky-header .item-head { min-width: 780px; }
+}
+
+@media (max-width: 720px) {
+  .modal-card.wizard-modal { max-height: calc(100vh - 16px); border-radius: 12px; }
+  .modal-card.wizard-modal > header,
+  .wizard-stepper,
+  .wizard-body { padding-inline: 14px; }
+  .wizard-step-connector,
+  .wizard-step-btn:not(.is-active) strong { display: none; }
+  .wizard-choice-grid.cols-2,
+  .wizard-choice-grid.cols-3,
+  .wizard-choice-grid.cols-4 { grid-template-columns: 1fr; }
+  .wizard-misc-row { flex-direction: column; align-items: stretch; }
+  .wizard-inline-seg { justify-content: space-between; }
+  .wizard-seg-btn { flex: 1 1 0; padding-inline: 6px; text-align: center; }
+  .wizard-misc-controls { justify-content: space-between; }
+  .wizard-footer { padding-inline: 14px; flex-direction: column; align-items: stretch; }
+  .wizard-footer-actions { width: 100%; margin-left: 0; }
+  .wizard-footer-actions .button { flex: 1; justify-content: center; }
+}
+
+@media (max-width: 600px) {
+  .app-shell { width: calc(100% - 16px); padding-bottom: 104px; }
+  .topbar { gap: 12px; margin-bottom: 16px; }
+  .brand-line h1 { font-size: 18px; }
+  .header-actions { width: 100%; gap: 6px; }
+  .header-actions .button { flex: 1; min-height: 34px; padding: 6px 8px; }
+  .summary-grid { gap: 8px; }
+  .summary-card { min-height: 92px; padding: 12px; }
+  .summary-card strong { margin-top: 4px; }
+  .section-heading { align-items: flex-start; flex-direction: column; }
+  .workbench-heading { flex-direction: column; align-items: stretch; gap: 12px; }
+  .workbench-quick-presets { width: 100%; }
+  .workbench-quick-presets .button { flex: 1; }
+  .tree-group > summary,
+  .tree-parent,
+  .map-node > summary { padding-inline: 5px; }
+  .difficulty-children { margin-left: 2px; padding-left: 7px; }
+  .disposition-option { font-size: 11px; }
+  .preview-stats { grid-template-columns: 1fr; }
+  .modal-backdrop { padding: 8px; }
+  .modal-card { max-height: calc(100vh - 16px); padding: 15px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

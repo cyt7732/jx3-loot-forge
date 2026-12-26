@@ -1,0 +1,405 @@
+/* ============================================================
+   Semantic Design Tokens (Dark / Light × 旗舰 / 缘起) & Keyframes
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* Core palette (dark / 旗舰) */
+  --bg: #0d0f18;
+  --surface: #171a27;
+  --raised: #212438;
+  --panel: rgba(28, 30, 44, .94);
+  --panel-hover: rgba(255, 255, 255, .11);
+  --border: rgba(183, 190, 218, .27);
+  --border-strong: rgba(209, 214, 235, .32);
+  --divider: rgba(255, 255, 255, .08);
+  --divider-soft: rgba(255, 255, 255, .05);
+  --text: #f0f1fa;
+  --text-strong: #ffffff;
+  --text-focus: #ffffff;
+  --muted: #afb2c7;
+  --weak: #8f93ad;
+
+  /* Brand accent (旗舰金) */
+  --gold: #f0c060;
+  --gold-soft: color-mix(in srgb, var(--gold) 14%, transparent);
+  --on-accent: #17130b;
+  --focused-strong-color: var(--text);
+
+  /* Semantic status palette */
+  --blue: #66a9ee;
+  --blue-soft: rgba(102, 169, 238, .14);
+  --red: #f87171;
+  --red-soft: rgba(248, 113, 113, .14);
+  --green: #63d39a;
+  --green-soft: rgba(99, 211, 154, .14);
+
+  /* Action tones (pills, segmented controls, disposition, wizard) */
+  --tone-sell-fg: #ff7b72;
+  --tone-sell-bg: rgba(248, 81, 73, .22);
+  --tone-sell-soft: rgba(248, 81, 73, .12);
+  --tone-sell-border: rgba(248, 81, 73, .45);
+  --tone-protect-fg: #56d364;
+  --tone-protect-bg: rgba(46, 160, 67, .22);
+  --tone-protect-soft: rgba(46, 160, 67, .12);
+  --tone-protect-border: rgba(46, 160, 67, .45);
+  --tone-skip-fg: #79c0ff;
+  --tone-skip-bg: rgba(56, 139, 253, .22);
+  --tone-skip-soft: rgba(56, 139, 253, .12);
+  --tone-skip-border: rgba(56, 139, 253, .45);
+  --zero-badge-fg: #38bdf8;
+  --zero-badge-bg: rgba(56, 189, 248, .14);
+  --zero-badge-border: rgba(56, 189, 248, .28);
+
+  /* Typography & layout geometry */
+  --font-sans: "HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "PingFang SC", "Microsoft YaHei UI", monospace;
+  --font-body: clamp(15px, .18vw + 14.5px, 16px);
+  --font-table: clamp(14px, .16vw + 13.5px, 15px);
+  --font-meta: clamp(12px, .14vw + 11.5px, 13px);
+  --touch-size: 40px;
+  --sidebar-width: clamp(270px, 22vw, 340px);
+  --layout-gap: clamp(14px, 1.8vw, 24px);
+
+  /* Shared surfaces & elevations */
+  --body-bg:
+    radial-gradient(circle at 8% 2%, color-mix(in srgb, var(--gold) 4%, transparent), transparent 30%),
+    radial-gradient(circle at 91% 38%, rgba(94, 163, 240, .035), transparent 32%),
+    radial-gradient(circle at 52% 100%, rgba(184, 127, 224, .025), transparent 36%),
+    var(--bg);
+  --surface-subtle: rgba(255, 255, 255, .035);
+  --surface-control: rgba(255, 255, 255, .035);
+  --surface-soft: rgba(255, 255, 255, .06);
+  --surface-hover: rgba(255, 255, 255, .08);
+  --surface-field: rgba(26, 28, 41, .92);
+  --surface-inset: rgba(0, 0, 0, .26);
+  --surface-table: rgba(20, 22, 34, .75);
+  --surface-table-head: rgba(24, 26, 40, .95);
+  --surface-sticky: rgba(18, 20, 32, .98);
+  --surface-drawer: rgba(12, 14, 22, .96);
+  --surface-drawer-sticky: rgba(14, 16, 26, .98);
+  --surface-drawer-head: rgba(22, 24, 38, .9);
+  --surface-popover: rgba(20, 22, 35, .98);
+  --surface-modal: rgba(17, 17, 24, .96);
+  --surface-toast: rgba(18, 20, 32, .92);
+  --surface-seg: rgba(15, 17, 27, .88);
+  --surface-seg-active: rgba(255, 255, 255, .12);
+  --surface-seg-none: rgba(255, 255, 255, .08);
+  --empty-card-bg: linear-gradient(180deg, color-mix(in srgb, var(--gold) 5%, transparent) 0%, rgba(20, 22, 34, .65) 100%);
+  --drawer-pagination-bg: linear-gradient(to top, rgba(13, 14, 22, .96) 55%, rgba(13, 14, 22, 0));
+
+  --shadow-panel: none;
+  --shadow-btn: none;
+  --shadow-input: none;
+  --shadow-sm: 0 1px 4px rgba(0, 0, 0, .25);
+  --shadow-sticky: 0 4px 16px rgba(0, 0, 0, .48);
+  --shadow-drawer-inset: inset 0 4px 14px rgba(0, 0, 0, .45);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, .68), 0 0 24px color-mix(in srgb, var(--gold) 12%, transparent);
+  --shadow-modal: 0 28px 90px rgba(0, 0, 0, .52);
+  --shadow-toast-base: 0 16px 40px rgba(0, 0, 0, .6);
+  --shadow-toast: var(--shadow-toast-base), 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 8px rgba(0, 0, 0, .4);
+  --shadow-toast-hover: 0 20px 48px rgba(0, 0, 0, .7), 0 0 0 1px rgba(255, 255, 255, .15);
+
+  /* Brand logo & buttons */
+  --brand-logo-border: color-mix(in srgb, var(--gold) 45%, transparent);
+  --brand-logo-shadow: 0 0 16px color-mix(in srgb, var(--gold) 25%, transparent), 0 4px 12px rgba(0, 0, 0, .5);
+  --brand-logo-hover-shadow: 0 0 24px color-mix(in srgb, var(--gold) 55%, transparent), 0 6px 16px rgba(0, 0, 0, .6);
+  --brand-dot: rgba(255, 255, 255, .25);
+  --btn-ghost-hover-bg: var(--panel-hover);
+  --btn-ghost-hover-border: rgba(255, 255, 255, .14);
+  --btn-primary-fg: #17130b;
+  --btn-primary-bg: var(--gold);
+  --btn-primary-hover-bg: #f5cc70;
+  --btn-primary-border: var(--gold);
+  --btn-primary-hover-border: var(--gold);
+  --btn-primary-shadow: none;
+  --btn-primary-hover-shadow: none;
+  --export-divider: rgba(0, 0, 0, .28);
+  --seg-btn-fg: rgba(255, 255, 255, .7);
+  --seg-btn-hover-bg: rgba(255, 255, 255, .06);
+  --seg-btn-hover-fg: #ffffff;
+  --seg-unskip-fg: #f0f6fc;
+  --seg-none-fg: #8b949e;
+  --disp-none-fg: var(--muted);
+  --disp-none-shadow: inset 0 0 0 1px currentColor;
+  --toast-fg: #f0f6fc;
+  --toast-border: rgba(255, 255, 255, .12);
+
+  /* JX3 item quality color scale (0 灰 / 1 白 / 2 绿 / 3 蓝 / 4 紫 / 5 橙) */
+  --q-0: #a7a7a7;
+  --q-1: #ffffff;
+  --q-2: #00d24b;
+  --q-3: #007eff;
+  --q-4: #ff2dff;
+  --q-5: #ffa500;
+
+  /* Setup wizard luminous glass tokens */
+  --wizard-modal-bg:
+    radial-gradient(ellipse 72% 40% at 8% -6%, color-mix(in srgb, var(--gold) 18%, transparent), transparent 62%),
+    radial-gradient(ellipse 58% 36% at 96% 4%, rgba(102, 169, 238, .11), transparent 58%),
+    radial-gradient(ellipse 60% 34% at 50% 110%, color-mix(in srgb, var(--gold) 7%, transparent), transparent 64%),
+    linear-gradient(180deg, rgba(22, 23, 36, .97) 0%, rgba(13, 14, 23, .99) 100%);
+  --wizard-modal-shadow:
+    0 36px 100px rgba(0, 0, 0, .72),
+    0 0 48px color-mix(in srgb, var(--gold) 11%, transparent),
+    0 1px 0 rgba(255, 255, 255, .09) inset,
+    0 0 0 1px color-mix(in srgb, var(--gold) 14%, transparent) inset;
+  --wizard-title-shadow: 0 0 22px color-mix(in srgb, var(--gold) 28%, transparent);
+  --wizard-q-shadow: 0 2px 16px rgba(0, 0, 0, .35);
+  --wizard-tip-bg: #fff8e1;
+  --wizard-tip-shadow: 0 0 12px var(--gold), 0 0 4px #ffffff;
+  --wizard-accent-dot-bg: linear-gradient(135deg, #ffe08a 0%, var(--gold) 100%);
+  --wizard-accent-dot-fg: #17130b;
+  --wizard-card-bg: linear-gradient(160deg, rgba(255, 255, 255, .05) 0%, rgba(255, 255, 255, .018) 100%);
+  --wizard-card-border: rgba(255, 255, 255, .09);
+  --wizard-card-shadow: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 6px 18px rgba(0, 0, 0, .22);
+  --wizard-card-hover-bg: linear-gradient(160deg, rgba(255, 255, 255, .08) 0%, rgba(255, 255, 255, .03) 100%);
+  --wizard-card-hover-border: color-mix(in srgb, var(--gold) 36%, rgba(255, 255, 255, .22));
+  --wizard-card-hover-shadow: 0 1px 0 rgba(255, 255, 255, .1) inset, 0 12px 26px rgba(0, 0, 0, .36);
+  --wizard-sel-sell-bg: radial-gradient(ellipse 85% 90% at 0% 0%, rgba(248, 81, 73, .18), transparent 65%), rgba(255, 255, 255, .03);
+  --wizard-sel-sell-border: rgba(248, 81, 73, .68);
+  --wizard-sel-sell-shadow: 0 0 0 1px rgba(248, 81, 73, .24) inset, 3px 0 0 rgba(248, 81, 73, .85) inset, 0 10px 26px rgba(248, 81, 73, .16);
+  --wizard-sel-protect-bg: radial-gradient(ellipse 85% 90% at 0% 0%, rgba(46, 160, 67, .18), transparent 65%), rgba(255, 255, 255, .03);
+  --wizard-sel-protect-border: rgba(46, 160, 67, .68);
+  --wizard-sel-protect-shadow: 0 0 0 1px rgba(46, 160, 67, .24) inset, 3px 0 0 rgba(63, 185, 80, .85) inset, 0 10px 26px rgba(46, 160, 67, .16);
+  --wizard-sel-protect-dot-fg: #07190c;
+  --wizard-sel-skip-bg: radial-gradient(ellipse 85% 90% at 0% 0%, rgba(56, 139, 253, .18), transparent 65%), rgba(255, 255, 255, .03);
+  --wizard-sel-skip-border: rgba(56, 139, 253, .68);
+  --wizard-sel-skip-shadow: 0 0 0 1px rgba(56, 139, 253, .24) inset, 3px 0 0 rgba(88, 166, 255, .85) inset, 0 10px 26px rgba(56, 139, 253, .16);
+  --wizard-sel-skip-dot-fg: #071529;
+  --wizard-sel-neutral-bg: radial-gradient(ellipse 85% 90% at 0% 0%, rgba(255, 255, 255, .09), transparent 65%), rgba(255, 255, 255, .05);
+  --wizard-sel-neutral-border: rgba(255, 255, 255, .36);
+  --wizard-sel-neutral-shadow: 3px 0 0 rgba(255, 255, 255, .55) inset, 0 8px 20px rgba(0, 0, 0, .28);
+  --wizard-sel-neutral-dot-bg: linear-gradient(135deg, #f1f5f9 0%, #94a3b8 100%);
+  --wizard-sel-neutral-dot-fg: #0f172a;
+  --wizard-icon-bg: linear-gradient(145deg, rgba(255, 255, 255, .06), rgba(0, 0, 0, .35));
+  --wizard-footer-bg: linear-gradient(180deg, rgba(16, 17, 28, .92) 0%, rgba(10, 11, 18, .98) 100%);
+  --wizard-primary-bg: linear-gradient(135deg, #ffe08a 0%, #f0c060 55%, #d99b2e 100%);
+  --wizard-primary-border: rgba(255, 224, 138, .7);
+  --wizard-primary-fg: #171206;
+}
+
+/* ============================================================
+   Light Theme (浅色模式 · 旗舰默认)
+   ============================================================ */
+html[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --raised: #f1f5f9;
+  --panel: #ffffff;
+  --panel-hover: rgba(0, 0, 0, .025);
+  --border: rgba(226, 232, 240, .85);
+  --border-strong: rgba(0, 0, 0, .22);
+  --divider: rgba(0, 0, 0, .08);
+  --divider-soft: rgba(0, 0, 0, .05);
+  --text: #0f172a;
+  --text-strong: #000000;
+  --text-focus: #191c28;
+  --muted: #475569;
+  --weak: #94a3b8;
+
+  --gold: #d97706;
+  --gold-soft: rgba(245, 158, 11, .12);
+  --on-accent: #ffffff;
+  --focused-strong-color: var(--gold);
+
+  --blue: #2563eb;
+  --blue-soft: rgba(37, 99, 235, .1);
+  --red: #dc2626;
+  --red-soft: rgba(220, 38, 38, .1);
+  --green: #16a34a;
+  --green-soft: rgba(22, 163, 74, .1);
+
+  --tone-sell-fg: #dc2626;
+  --tone-sell-bg: #fef2f2;
+  --tone-sell-soft: #fef2f2;
+  --tone-sell-border: #fecaca;
+  --tone-protect-fg: #16a34a;
+  --tone-protect-bg: #f0fdf4;
+  --tone-protect-soft: #f0fdf4;
+  --tone-protect-border: #bbf7d0;
+  --tone-skip-fg: #2563eb;
+  --tone-skip-bg: #eff6ff;
+  --tone-skip-soft: #eff6ff;
+  --tone-skip-border: #bfdbfe;
+  --zero-badge-fg: #0284c7;
+  --zero-badge-bg: rgba(2, 132, 199, .1);
+  --zero-badge-border: rgba(2, 132, 199, .26);
+
+  --body-bg:
+    radial-gradient(circle at 8% 2%, color-mix(in srgb, var(--gold) 3%, transparent), transparent 30%),
+    radial-gradient(circle at 91% 38%, rgba(22, 104, 199, .025), transparent 32%),
+    radial-gradient(circle at 52% 100%, rgba(130, 80, 200, .02), transparent 36%),
+    var(--bg);
+  --surface-subtle: #f8fafc;
+  --surface-control: #ffffff;
+  --surface-soft: #f1f5f9;
+  --surface-hover: rgba(0, 0, 0, .045);
+  --surface-field: #ffffff;
+  --surface-inset: #eef2f6;
+  --surface-table: #ffffff;
+  --surface-table-head: #f8fafc;
+  --surface-sticky: #ffffff;
+  --surface-drawer: #fafbfe;
+  --surface-drawer-sticky: #f1f5f9;
+  --surface-drawer-head: #eef2f8;
+  --surface-popover: #ffffff;
+  --surface-modal: #ffffff;
+  --surface-toast: #ffffff;
+  --surface-seg: #f1f5f9;
+  --surface-seg-active: #ffffff;
+  --surface-seg-none: #ffffff;
+  --empty-card-bg: linear-gradient(180deg, color-mix(in srgb, var(--gold) 6%, transparent) 0%, rgba(240, 243, 249, .85) 100%);
+  --drawer-pagination-bg: linear-gradient(to top, rgba(255, 255, 255, .96) 55%, rgba(255, 255, 255, 0));
+
+  --shadow-panel: 0 1px 3px rgba(0, 0, 0, .03), 0 10px 28px -4px rgba(0, 0, 0, .04);
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, .03);
+  --shadow-input: inset 0 1px 2px rgba(0, 0, 0, .03);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, .08);
+  --shadow-sticky: 0 4px 16px rgba(0, 0, 0, .04);
+  --shadow-drawer-inset: inset 0 2px 6px rgba(0, 0, 0, .02);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, .12), 0 0 20px color-mix(in srgb, var(--gold) 6%, transparent);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, .18);
+  --shadow-toast-base: 0 16px 40px rgba(0, 0, 0, .12);
+  --shadow-toast: var(--shadow-toast-base), 0 2px 8px rgba(0, 0, 0, .04);
+  --shadow-toast-hover: 0 20px 48px rgba(0, 0, 0, .16), 0 2px 10px rgba(0, 0, 0, .06);
+
+  --brand-logo-shadow: 0 0 16px color-mix(in srgb, var(--gold) 15%, transparent), 0 4px 12px rgba(0, 0, 0, .1);
+  --brand-logo-hover-shadow: 0 0 22px color-mix(in srgb, var(--gold) 32%, transparent), 0 6px 16px rgba(0, 0, 0, .14);
+  --brand-dot: rgba(0, 0, 0, .25);
+  --btn-ghost-hover-bg: #f8fafc;
+  --btn-ghost-hover-border: rgba(203, 213, 225, .9);
+  --btn-primary-fg: #ffffff;
+  --btn-primary-bg: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  --btn-primary-hover-bg: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+  --btn-primary-border: #d97706;
+  --btn-primary-hover-border: #b45309;
+  --btn-primary-shadow: 0 2px 10px rgba(245, 158, 11, .28);
+  --btn-primary-hover-shadow: 0 4px 14px rgba(245, 158, 11, .38);
+  --export-divider: rgba(255, 255, 255, .35);
+  --seg-btn-fg: var(--muted);
+  --seg-btn-hover-bg: rgba(255, 255, 255, .85);
+  --seg-btn-hover-fg: var(--text);
+  --seg-unskip-fg: var(--text);
+  --seg-none-fg: var(--muted);
+  --disp-none-fg: var(--text);
+  --disp-none-shadow: inset 0 0 0 1px currentColor, 0 1px 3px rgba(0, 0, 0, .08);
+  --toast-fg: #0f172a;
+  --toast-border: rgba(0, 0, 0, .08);
+
+  --q-0: #8a8a8a;
+  --q-1: #475569;
+  --q-2: #0a8f43;
+  --q-3: #0063cc;
+  --q-4: #b31fd6;
+  --q-5: #b36900;
+
+  --wizard-modal-bg:
+    radial-gradient(ellipse 72% 38% at 10% -4%, color-mix(in srgb, var(--gold) 10%, transparent), transparent 62%),
+    radial-gradient(ellipse 52% 30% at 95% 4%, rgba(59, 130, 246, .06), transparent 58%),
+    linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  --wizard-modal-shadow: 0 32px 90px rgba(15, 23, 42, .2), 0 0 0 1px rgba(255, 255, 255, .8) inset;
+  --wizard-title-shadow: none;
+  --wizard-q-shadow: none;
+  --wizard-tip-bg: #ffffff;
+  --wizard-tip-shadow: 0 0 10px var(--gold);
+  --wizard-accent-dot-fg: #ffffff;
+  --wizard-card-bg: #ffffff;
+  --wizard-card-border: var(--border);
+  --wizard-card-shadow: 0 2px 10px rgba(15, 23, 42, .04);
+  --wizard-card-hover-bg: #f8fafc;
+  --wizard-card-hover-border: color-mix(in srgb, var(--gold) 45%, #cbd5e1);
+  --wizard-card-hover-shadow: 0 8px 22px rgba(15, 23, 42, .08);
+  --wizard-sel-sell-bg: linear-gradient(135deg, #fff5f5 0%, #ffffff 70%);
+  --wizard-sel-sell-border: #f87171;
+  --wizard-sel-sell-shadow: 3px 0 0 #ef4444 inset, 0 8px 20px rgba(239, 68, 68, .1);
+  --wizard-sel-protect-bg: linear-gradient(135deg, #f0fdf4 0%, #ffffff 70%);
+  --wizard-sel-protect-border: #4ade80;
+  --wizard-sel-protect-shadow: 3px 0 0 #22c55e inset, 0 8px 20px rgba(34, 197, 94, .1);
+  --wizard-sel-protect-dot-fg: #ffffff;
+  --wizard-sel-skip-bg: linear-gradient(135deg, #eff6ff 0%, #ffffff 70%);
+  --wizard-sel-skip-border: #60a5fa;
+  --wizard-sel-skip-shadow: 3px 0 0 #3b82f6 inset, 0 8px 20px rgba(59, 130, 246, .1);
+  --wizard-sel-skip-dot-fg: #ffffff;
+  --wizard-sel-neutral-bg: #f1f5f9;
+  --wizard-sel-neutral-border: #94a3b8;
+  --wizard-sel-neutral-shadow: 3px 0 0 #64748b inset;
+  --wizard-sel-neutral-dot-bg: #475569;
+  --wizard-sel-neutral-dot-fg: #ffffff;
+  --wizard-icon-bg: #ffffff;
+  --wizard-footer-bg: rgba(248, 250, 252, .96);
+  --wizard-primary-bg: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+  --wizard-primary-border: #d97706;
+  --wizard-primary-fg: #ffffff;
+}
+
+/* ============================================================
+   Origin Client Theme (缘起端专属：温润青玉 · 翠色武侠)
+   ============================================================ */
+html[data-client='origin'] {
+  --gold: #34d399;
+  --gold-soft: rgba(52, 211, 153, .14);
+  --on-accent: #064e3b;
+  --body-bg:
+    radial-gradient(circle at 8% 2%, rgba(52, 211, 153, .09), transparent 32%),
+    radial-gradient(circle at 91% 38%, rgba(16, 185, 129, .06), transparent 32%),
+    radial-gradient(circle at 52% 100%, rgba(6, 182, 212, .05), transparent 36%),
+    var(--bg);
+  --brand-logo-border: rgba(52, 211, 153, .45);
+  --brand-logo-shadow: 0 0 16px rgba(52, 211, 153, .22), 0 4px 12px rgba(0, 0, 0, .5);
+  --brand-logo-hover-shadow: 0 0 24px rgba(52, 211, 153, .55), 0 6px 16px rgba(0, 0, 0, .6);
+  --btn-primary-fg: #064e3b;
+  --btn-primary-bg: #34d399;
+  --btn-primary-hover-bg: #6ee7b7;
+  --btn-primary-border: #34d399;
+  --btn-primary-hover-border: #34d399;
+  --wizard-accent-dot-bg: linear-gradient(135deg, #6ee7b7 0%, #34d399 100%);
+  --wizard-accent-dot-fg: #064e3b;
+  --wizard-primary-bg: linear-gradient(135deg, #6ee7b7 0%, #34d399 55%, #10b981 100%);
+  --wizard-primary-border: rgba(110, 231, 183, .7);
+  --wizard-primary-fg: #052e20;
+}
+
+html[data-theme='light'][data-client='origin'] {
+  --gold: #059669;
+  --gold-soft: rgba(5, 150, 105, .12);
+  --on-accent: #ffffff;
+  --body-bg:
+    radial-gradient(circle at 8% 2%, rgba(5, 150, 105, .05), transparent 30%),
+    radial-gradient(circle at 91% 38%, rgba(16, 185, 129, .03), transparent 32%),
+    radial-gradient(circle at 52% 100%, rgba(6, 182, 212, .03), transparent 36%),
+    var(--bg);
+  --brand-logo-border: rgba(5, 150, 105, .4);
+  --brand-logo-shadow: 0 0 16px rgba(5, 150, 105, .12), 0 4px 12px rgba(0, 0, 0, .08);
+  --brand-logo-hover-shadow: 0 0 22px rgba(5, 150, 105, .28), 0 6px 16px rgba(0, 0, 0, .12);
+  --btn-primary-fg: #ffffff;
+  --btn-primary-bg: linear-gradient(135deg, #34d399 0%, #059669 100%);
+  --btn-primary-hover-bg: linear-gradient(135deg, #6ee7b7 0%, #059669 100%);
+  --btn-primary-border: #059669;
+  --btn-primary-hover-border: #047857;
+  --btn-primary-shadow: 0 2px 10px rgba(5, 150, 105, .25);
+  --btn-primary-hover-shadow: 0 4px 14px rgba(5, 150, 105, .35);
+  --wizard-accent-dot-bg: linear-gradient(135deg, #34d399 0%, #059669 100%);
+  --wizard-accent-dot-fg: #ffffff;
+  --wizard-primary-bg: linear-gradient(135deg, #34d399 0%, #059669 100%);
+  --wizard-primary-border: #059669;
+  --wizard-primary-fg: #ffffff;
+}
+
+/* ============================================================
+   Shared Keyframes
+   ============================================================ */
+@keyframes focusPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .85; transform: scale(.98); } }
+@keyframes focusBannerSlide { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes segPop { 0% { transform: scale(.95); } 50% { transform: scale(1.02); } 100% { transform: scale(1); } }
+@keyframes drawerOpen { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes popoverFadeIn { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes pulseUndoGlow { from { box-shadow: 0 0 4px color-mix(in srgb, var(--gold) 20%, transparent); } to { box-shadow: 0 0 12px color-mix(in srgb, var(--gold) 50%, transparent); } }
+@keyframes toastSpringIn { 0% { opacity: 0; transform: translateY(24px) scale(.92); filter: blur(4px); } 65% { transform: translateY(-3px) scale(1.01); filter: blur(0); } 100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); } }
+@keyframes toastIconPop { from { transform: scale(0) rotate(-45deg); opacity: 0; } to { transform: scale(1) rotate(0deg); opacity: 1; } }
+@keyframes toastCountdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes wizardModalEnter { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes wizardFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
