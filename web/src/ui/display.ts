@@ -85,14 +85,6 @@ export function formatItemLevel(item: Pick<CatalogItem, 'itemLevel' | 'itemLevel
   return String(max);
 }
 
-export function itemMetaText(item: Pick<CatalogItem, 'subtype' | 'itemLevel' | 'itemLevelMin' | 'itemLevelMax'>): string {
-  const parts: string[] = [];
-  if (item.subtype) parts.push(item.subtype);
-  const level = formatItemLevel(item);
-  if (level) parts.push(`品质等级 ${level}`);
-  return parts.join(' · ');
-}
-
 /** 分类明细的两组展示数据：类型（subtype）与品质等级，供物品抽屉拆成两个独立泡泡 */
 export function itemMetaParts(item: Pick<CatalogItem, 'subtype' | 'itemLevel' | 'itemLevelMin' | 'itemLevelMax'>): { type: string; qualityLevel: string } {
   return {

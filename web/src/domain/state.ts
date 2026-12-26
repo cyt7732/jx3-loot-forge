@@ -139,13 +139,21 @@ export function removeCustomItemFromWorkspace(workspace: Workspace, id: string):
 }
 
 export function compareCodePoints(a: string, b: string): number {
-  const aPoints = [...a].map((value) => value.codePointAt(0) ?? 0);
-  const bPoints = [...b].map((value) => value.codePointAt(0) ?? 0);
-  const length = Math.min(aPoints.length, bPoints.length);
-  for (let index = 0; index < length; index += 1) {
-    if (aPoints[index] !== bPoints[index]) return aPoints[index] - bPoints[index];
+  if (a === b) return 0;
+  const aLen = a.length;
+  const bLen = b.length;
+  let i = 0;
+  let j = 0;
+  while (i < aLen && j < bLen) {
+    const cpA = a.codePointAt(i) ?? 0;
+    const cpB = b.codePointAt(j) ?? 0;
+    if (cpA !== cpB) return cpA - cpB;
+    i += cpA > 0xffff ? 2 : 1;
+    j += cpB > 0xffff ? 2 : 1;
   }
-  return aPoints.length - bPoints.length;
+  if (i < aLen) return 1;
+  if (j < bLen) return -1;
+  return 0;
 }
 
 export function createEmptyBulkRules(): BulkRuleSet {
@@ -183,18 +191,7 @@ export function createCategoryActionRules(category: ItemCategory | 'all', action
 }
 
 export function createEquipmentBulkRules(disposition: 'autoSell' | 'protect' | 'none'): BulkRuleSet {
-  const rules = createEmptyBulkRules();
-  if (disposition === 'autoSell') {
-    rules.equipment.autoSell = 'enable';
-    rules.equipment.protect = 'disable';
-  } else if (disposition === 'protect') {
-    rules.equipment.autoSell = 'disable';
-    rules.equipment.protect = 'enable';
-  } else {
-    rules.equipment.autoSell = 'disable';
-    rules.equipment.protect = 'disable';
-  }
-  return rules;
+  return createCategoryActionRules('equipment', disposition);
 }
 
 function applyDirective(state: ItemState, field: StateField, directive: RuleDirective): ItemState {

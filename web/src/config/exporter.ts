@@ -3,9 +3,17 @@ import { assertValidState, compareCodePoints } from '../domain/state';
 import type { ItemState } from '../domain/types';
 import { encodeGbk } from '../encoding/gbk';
 
-type NamedState = { name: string; state: ItemState };
+export type NamedState = { name: string; state: ItemState };
 
-type ExportFile = { filename: string; bytes: Uint8Array; text: string };
+export type ExportFile = { filename: string; bytes: Uint8Array; text: string };
+
+export type ExportFileKind = 'combined' | 'pickup' | 'sell';
+
+export type ExportFileResult = {
+  fingerprint: string;
+  timestamp: string;
+  file: ExportFile;
+};
 
 export type ExportBatch = {
   fingerprint: string;
@@ -57,12 +65,27 @@ function wrap(path: string, value: string): string {
   return `[${quoteLua(path)}]={d=${value},v=""}`;
 }
 
+const SHANGHAI_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+const PICKUP_ENTRY_TEMPLATES: ReadonlyArray<string | null> = PICKUP_SETTINGS.map((setting) => (
+  setting.value === '__TARGET__' ? null : wrap(setting.path, setting.value)
+));
+
+const COMBINED_EXTRA_PICKUP_ENTRIES: readonly string[] = PICKUP_SETTINGS
+  .filter((setting) => setting.path !== MANAGED_PATHS.skipLoot)
+  .map((setting) => wrap(setting.path, setting.value));
+
 function formatShanghaiTimestamp(now: Date): { marker: string; filename: string } {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  });
-  const parts = Object.fromEntries(formatter.formatToParts(now).map((part) => [part.type, part.value]));
+  const parts = Object.fromEntries(SHANGHAI_TIMESTAMP_FORMATTER.formatToParts(now).map((part) => [part.type, part.value]));
   const date = `${parts.year}${parts.month}${parts.day}`;
   const time = `${parts.hour}${parts.minute}${parts.second}`;
   return { marker: `${date}_${time}`, filename: `${date}-${time}` };
@@ -72,51 +95,125 @@ export function createFingerprint(timestamp: string): string {
   return `『${APP_NAME}』 v${APP_VERSION} by ${AUTHOR} <${timestamp}>`;
 }
 
-export function buildExportBatch(namedStates: NamedState[], now = new Date()): ExportBatch {
-  for (const entry of namedStates) assertValidState(entry.state);
-  const { marker: markerTimestamp, filename: filenameTimestamp } = formatShanghaiTimestamp(now);
-  const fingerprint = createFingerprint(markerTimestamp);
-  const skipLoot = namedStates.filter((entry) => entry.state.skipLoot).map((entry) => entry.name);
-  const autoSell = namedStates.filter((entry) => entry.state.autoSell).map((entry) => entry.name);
-  const protect = namedStates.filter((entry) => entry.state.protect).map((entry) => entry.name);
+function buildPickupFile(serializedSkipLoot: string, filenameTimestamp: string): ExportFile {
+  const targetEntry = wrap(MANAGED_PATHS.skipLoot, serializedSkipLoot);
+  const pickupEntries = PICKUP_ENTRY_TEMPLATES.map((entry) => entry ?? targetEntry);
+  const text = `return {${pickupEntries.join(',')}}`;
+  return {
+    filename: `跳过拾取_${filenameTimestamp}.us.jx3dat`,
+    text,
+    bytes: encodeGbk(text),
+  };
+}
 
-  const pickupEntries = PICKUP_SETTINGS.map((setting) => wrap(
-    setting.path,
-    setting.value === '__TARGET__' ? serializeMap(skipLoot, fingerprint) : setting.value,
-  ));
-  const pickupText = `return {${pickupEntries.join(',')}}`;
-  const sellText = `return {${[
-    wrap(MANAGED_PATHS.autoSell, serializeMap(autoSell, fingerprint)),
-    wrap(MANAGED_PATHS.protect, serializeMap(protect)),
+function buildSellFile(
+  serializedAutoSell: string,
+  serializedProtect: string,
+  filenameTimestamp: string,
+): ExportFile {
+  const text = `return {${[
+    wrap(MANAGED_PATHS.autoSell, serializedAutoSell),
+    wrap(MANAGED_PATHS.protect, serializedProtect),
     wrap('MY_AutoSell.bEnable', 'true'),
   ].join(',')}}`;
+  return {
+    filename: `自动出售_${filenameTimestamp}.us.jx3dat`,
+    text,
+    bytes: encodeGbk(text),
+  };
+}
 
-  const combinedEntries = [
-    wrap(MANAGED_PATHS.skipLoot, serializeMap(skipLoot, fingerprint)),
-    wrap(MANAGED_PATHS.autoSell, serializeMap(autoSell, fingerprint)),
-    wrap(MANAGED_PATHS.protect, serializeMap(protect)),
+function buildCombinedFile(
+  serializedSkipLoot: string,
+  serializedAutoSell: string,
+  serializedProtect: string,
+  filenameTimestamp: string,
+): ExportFile {
+  const text = `return {${[
+    wrap(MANAGED_PATHS.skipLoot, serializedSkipLoot),
+    wrap(MANAGED_PATHS.autoSell, serializedAutoSell),
+    wrap(MANAGED_PATHS.protect, serializedProtect),
     wrap('MY_AutoSell.bEnable', 'true'),
-    ...PICKUP_SETTINGS.filter((setting) => setting.path !== MANAGED_PATHS.skipLoot).map((setting) => wrap(setting.path, setting.value)),
-  ];
-  const combinedText = `return {${combinedEntries.join(',')}}`;
+    ...COMBINED_EXTRA_PICKUP_ENTRIES,
+  ].join(',')}}`;
+  return {
+    filename: `掉落工坊_综合配置_${filenameTimestamp}.us.jx3dat`,
+    text,
+    bytes: encodeGbk(text),
+  };
+}
+
+export function buildExportFile(
+  namedStates: NamedState[],
+  kind: ExportFileKind,
+  now = new Date(),
+): ExportFileResult {
+  const collectSkipLoot = kind === 'combined' || kind === 'pickup';
+  const collectSell = kind === 'combined' || kind === 'sell';
+  const skipLoot: string[] = [];
+  const autoSell: string[] = [];
+  const protect: string[] = [];
+
+  for (const entry of namedStates) {
+    assertValidState(entry.state);
+    if (collectSkipLoot && entry.state.skipLoot) skipLoot.push(entry.name);
+    if (collectSell) {
+      if (entry.state.autoSell) autoSell.push(entry.name);
+      if (entry.state.protect) protect.push(entry.name);
+    }
+  }
+
+  const { marker: markerTimestamp, filename: filenameTimestamp } = formatShanghaiTimestamp(now);
+  const fingerprint = createFingerprint(markerTimestamp);
+
+  let file: ExportFile;
+  if (kind === 'pickup') {
+    file = buildPickupFile(serializeMap(skipLoot, fingerprint), filenameTimestamp);
+  } else if (kind === 'sell') {
+    file = buildSellFile(
+      serializeMap(autoSell, fingerprint),
+      serializeMap(protect),
+      filenameTimestamp,
+    );
+  } else {
+    file = buildCombinedFile(
+      serializeMap(skipLoot, fingerprint),
+      serializeMap(autoSell, fingerprint),
+      serializeMap(protect),
+      filenameTimestamp,
+    );
+  }
 
   return {
     fingerprint,
     timestamp: markerTimestamp,
-    combined: {
-      filename: `掉落工坊_综合配置_${filenameTimestamp}.us.jx3dat`,
-      text: combinedText,
-      bytes: encodeGbk(combinedText),
-    },
-    pickup: {
-      filename: `跳过拾取_${filenameTimestamp}.us.jx3dat`,
-      text: pickupText,
-      bytes: encodeGbk(pickupText),
-    },
-    sell: {
-      filename: `自动出售_${filenameTimestamp}.us.jx3dat`,
-      text: sellText,
-      bytes: encodeGbk(sellText),
-    },
+    file,
+  };
+}
+
+export function buildExportBatch(namedStates: NamedState[], now = new Date()): ExportBatch {
+  const skipLoot: string[] = [];
+  const autoSell: string[] = [];
+  const protect: string[] = [];
+
+  for (const entry of namedStates) {
+    assertValidState(entry.state);
+    if (entry.state.skipLoot) skipLoot.push(entry.name);
+    if (entry.state.autoSell) autoSell.push(entry.name);
+    if (entry.state.protect) protect.push(entry.name);
+  }
+
+  const { marker: markerTimestamp, filename: filenameTimestamp } = formatShanghaiTimestamp(now);
+  const fingerprint = createFingerprint(markerTimestamp);
+  const serializedSkipLoot = serializeMap(skipLoot, fingerprint);
+  const serializedAutoSell = serializeMap(autoSell, fingerprint);
+  const serializedProtect = serializeMap(protect);
+
+  return {
+    fingerprint,
+    timestamp: markerTimestamp,
+    combined: buildCombinedFile(serializedSkipLoot, serializedAutoSell, serializedProtect, filenameTimestamp),
+    pickup: buildPickupFile(serializedSkipLoot, filenameTimestamp),
+    sell: buildSellFile(serializedAutoSell, serializedProtect, filenameTimestamp),
   };
 }

@@ -193,11 +193,16 @@ export type WorkspaceV1 = {
   customOverrides: string[];
   selectedMapIds: number[];
   selectedBossKeys: string[];
+  /** @deprecated 历史兼容字段，当前 UI 已不再读写；保留以兼容旧版工作区备份导入，请勿删除。 */
   expandedGroups: string[];
+  /** @deprecated 历史兼容字段，当前 UI 已不再读写；保留以兼容旧版工作区备份导入，请勿删除。 */
   favoriteScopes: FavoriteScope[];
+  /** @deprecated 历史兼容字段，当前 UI 已不再读写；保留以兼容旧版工作区备份导入，请勿删除。 */
   filters: WorkspaceFilters;
   ui: {
+    /** @deprecated 历史兼容字段，当前 UI 已不再读写；保留以兼容旧版工作区备份导入，请勿删除。 */
     bulkPanelOpen: boolean;
+    /** @deprecated 历史兼容字段，当前 UI 已不再读写；保留以兼容旧版工作区备份导入，请勿删除。 */
     sidebarCollapsed: boolean;
     skipZeroPriceAutoSell?: boolean;
   };

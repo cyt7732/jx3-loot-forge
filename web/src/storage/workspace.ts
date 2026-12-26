@@ -1,6 +1,27 @@
-import { APP_VERSION, CUSTOM_SCOPE_ID, getWorkspaceStorageKey, type GameClient } from '../domain/constants';
+import {
+  APP_VERSION,
+  CUSTOM_SCOPE_ID,
+  DEFAULT_FILTERS,
+  getWorkspaceStorageKey,
+  type GameClient,
+} from '../domain/constants';
 import { assertValidState, createInitialWorkspace, normalizeItemName } from '../domain/state';
-import type { Workspace } from '../domain/types';
+import type { Workspace, WorkspaceFilters } from '../domain/types';
+
+export const DEFAULT_WORKSPACE_UI: Readonly<Required<Workspace['ui']>> = Object.freeze({
+  bulkPanelOpen: true,
+  sidebarCollapsed: false,
+  skipZeroPriceAutoSell: false,
+});
+
+function createDefaultFiltersCopy(): WorkspaceFilters {
+  return {
+    ...DEFAULT_FILTERS,
+    categories: [...DEFAULT_FILTERS.categories],
+    qualities: [...DEFAULT_FILTERS.qualities],
+    slots: [...DEFAULT_FILTERS.slots],
+  };
+}
 
 export const MAX_WORKSPACE_BACKUP_BYTES = 5 * 1024 * 1024;
 export const MAX_DATA_PACK_BYTES = 25 * 1024 * 1024;
@@ -166,13 +187,15 @@ export function validateWorkspace(value: unknown, catalogVersion: string): Works
     favoriteScopes: Array.isArray(source.favoriteScopes) ? source.favoriteScopes
       .filter((scope) => scope && typeof scope.id === 'string' && typeof scope.name === 'string' && Array.isArray(scope.mapIds))
       .map((scope) => ({ ...scope, bossKeys: Array.isArray(scope.bossKeys) ? scope.bossKeys.filter((key): key is string => typeof key === 'string') : [] })) : [],
-    filters: source.filters && typeof source.filters === 'object' ? { ...createInitialWorkspace(catalogVersion).filters, ...source.filters } : createInitialWorkspace(catalogVersion).filters,
-    ui: source.ui && typeof source.ui === 'object'
+    filters: source.filters && typeof source.filters === 'object' && !Array.isArray(source.filters)
+      ? { ...createDefaultFiltersCopy(), ...source.filters }
+      : createDefaultFiltersCopy(),
+    ui: source.ui && typeof source.ui === 'object' && !Array.isArray(source.ui)
       ? {
-          ...createInitialWorkspace(catalogVersion).ui,
+          ...DEFAULT_WORKSPACE_UI,
           ...source.ui,
           skipZeroPriceAutoSell: Boolean(source.ui.skipZeroPriceAutoSell),
         }
-      : createInitialWorkspace(catalogVersion).ui,
+      : { ...DEFAULT_WORKSPACE_UI },
   };
 }

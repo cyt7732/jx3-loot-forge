@@ -114,6 +114,21 @@ const PREFERRED_ITEM_EXAMPLES: Partial<Record<ItemCategory, readonly string[]>> 
   currency: ['框义符·月', '匡义符·月', '上品茶饼·兑', '兵甲图谱', '养心丹'],
 };
 
+const NORMALIZED_DEFAULT_PROTECTED_SET: ReadonlySet<string> = new Set(
+  DEFAULT_PROTECTED_ITEMS.map(normalizeItemName),
+);
+
+const NORMALIZED_DEFAULT_SELL_ITEMS: ReadonlyArray<{ id: string; name: string }> = DEFAULT_SELL_ITEMS.map((name) => ({
+  id: normalizeItemName(name),
+  name,
+}));
+
+const NORMALIZED_DEFAULT_SELL_SET: ReadonlySet<string> = new Set(
+  NORMALIZED_DEFAULT_SELL_ITEMS.map((entry) => entry.id),
+);
+
+const EMPTY_BOSS_SET: ReadonlySet<string> = new Set();
+
 function pickUniqueMapNames(
   maps: readonly CatalogMap[],
   preferred: readonly string[],
@@ -137,12 +152,11 @@ function pickUniqueMapNames(
   return picked;
 }
 
-function pickCategoryExamples(
-  items: readonly CatalogItem[],
+function pickCategoryExamplesFromBucket(
+  inCategory: readonly CatalogItem[],
   category: ItemCategory,
   limit = 3,
 ): string[] {
-  const inCategory = items.filter((item) => item.category === category);
   if (inCategory.length === 0) return [];
   const availableNames = new Set(inCategory.map((item) => item.name));
   const picked: string[] = [];
@@ -166,9 +180,24 @@ function pickCategoryExamples(
  * 从当前客户端真实目录中抽取高辨识度的副本与物品代表名，用于向导各步骤内联举例。
  */
 export function getWizardExamples(snapshot: CatalogSnapshot, client: GameClient): WizardExamples {
-  const ctx = getWizardScopeContext(snapshot.maps, snapshot.items, client);
-  const zeroPriceItems = snapshot.items.filter((item) => Boolean(item.hasZeroPriceVariant));
-  const zeroAvailable = new Set(zeroPriceItems.map((item) => item.name));
+  const scopeMaps = partitionWizardScopeMaps(snapshot.maps, client);
+  const itemsByCategory = new Map<ItemCategory, CatalogItem[]>();
+  const zeroPriceItems: CatalogItem[] = [];
+  const zeroAvailable = new Set<string>();
+
+  for (const item of snapshot.items) {
+    let bucket = itemsByCategory.get(item.category);
+    if (!bucket) {
+      bucket = [];
+      itemsByCategory.set(item.category, bucket);
+    }
+    bucket.push(item);
+    if (item.hasZeroPriceVariant) {
+      zeroPriceItems.push(item);
+      zeroAvailable.add(item.name);
+    }
+  }
+
   const zeroPriceEquip: string[] = [];
   for (const name of PREFERRED_ZERO_PRICE_EQUIP) {
     if (zeroAvailable.has(name) && !zeroPriceEquip.includes(name)) {
@@ -187,25 +216,18 @@ export function getWizardExamples(snapshot: CatalogSnapshot, client: GameClient)
 
   const byCategory = {} as Record<ItemCategory, string[]>;
   for (const category of CATEGORY_ORDER) {
-    byCategory[category] = pickCategoryExamples(snapshot.items, category, 3);
+    byCategory[category] = pickCategoryExamplesFromBucket(itemsByCategory.get(category) ?? [], category, 3);
   }
 
   return {
-    legacyRaids: pickUniqueMapNames(ctx.legacyRaidMaps, PREFERRED_LEGACY_RAIDS[client], 3),
-    legacyFiveMan: pickUniqueMapNames(ctx.legacyFiveMaps, PREFERRED_LEGACY_FIVE[client], 3),
-    currentFiveMan: pickUniqueMapNames(ctx.currentFiveMaps, [], 4),
-    current10N: pickUniqueMapNames(ctx.current10NMaps, [], 4),
+    legacyRaids: pickUniqueMapNames(scopeMaps.legacyRaidMaps, PREFERRED_LEGACY_RAIDS[client], 3),
+    legacyFiveMan: pickUniqueMapNames(scopeMaps.legacyFiveMaps, PREFERRED_LEGACY_FIVE[client], 3),
+    currentFiveMan: pickUniqueMapNames(scopeMaps.currentFiveMaps, [], 4),
+    current10N: pickUniqueMapNames(scopeMaps.current10NMaps, [], 4),
     zeroPriceEquip,
     byCategory,
   };
 }
-
-export const WIZARD_CORE_CATEGORIES: readonly ItemCategory[] = [
-  'equipment',
-  'equipmentExchange',
-  'specialWeapon',
-  'specialDrop',
-];
 
 export const WIZARD_MISC_CATEGORY_ORDER: readonly ItemCategory[] = [
   'bigIron',
@@ -257,22 +279,29 @@ function createZeroCategoryCounts(): Record<ItemCategory, number> {
   return Object.fromEntries(CATEGORY_ORDER.map((category) => [category, 0])) as Record<ItemCategory, number>;
 }
 
-export function getWizardScopeContext(
-  maps: readonly CatalogMap[],
-  items: readonly CatalogItem[],
-  client: GameClient,
-): WizardScopeContext {
+function partitionWizardScopeMaps(maps: readonly CatalogMap[], client: GameClient) {
   const currentSeason = getCurrentSeasonGroup(maps, client);
   const legacyMaps = getLegacyMaps(maps, client);
-  const legacyRaidMaps = legacyMaps.filter((map) => classifyMapDifficulty(map.difficulty) !== 'five');
-  const legacyFiveMaps = legacyMaps.filter((map) => classifyMapDifficulty(map.difficulty) === 'five');
-  const seasonMaps = currentSeason.maps ?? [];
-  const currentFiveMaps = seasonMaps.filter((map) => classifyMapDifficulty(map.difficulty) === 'five');
-  const current10NMaps = sortByMapIdDesc(
-    seasonMaps.filter((map) => classifyMapDifficulty(map.difficulty) === '10-normal'),
-  );
-  const hasZeroPriceItems = items.some((item) => Boolean(item.hasZeroPriceVariant));
-  const equipLevelThreshold = getCurrentSeasonEquipLevelThreshold(maps, items, client);
+  const legacyRaidMaps: CatalogMap[] = [];
+  const legacyFiveMaps: CatalogMap[] = [];
+  for (const map of legacyMaps) {
+    if (classifyMapDifficulty(map.difficulty) === 'five') {
+      legacyFiveMaps.push(map);
+    } else {
+      legacyRaidMaps.push(map);
+    }
+  }
+
+  const currentFiveMaps: CatalogMap[] = [];
+  const current10NUnsorted: CatalogMap[] = [];
+  for (const map of currentSeason.maps ?? []) {
+    const group = classifyMapDifficulty(map.difficulty);
+    if (group === 'five') {
+      currentFiveMaps.push(map);
+    } else if (group === '10-normal') {
+      current10NUnsorted.push(map);
+    }
+  }
 
   return {
     currentSeasonName: currentSeason.name,
@@ -280,7 +309,21 @@ export function getWizardScopeContext(
     legacyRaidMaps,
     legacyFiveMaps,
     currentFiveMaps,
-    current10NMaps,
+    current10NMaps: sortByMapIdDesc(current10NUnsorted),
+  };
+}
+
+export function getWizardScopeContext(
+  maps: readonly CatalogMap[],
+  items: readonly CatalogItem[],
+  client: GameClient,
+): WizardScopeContext {
+  const scopeMaps = partitionWizardScopeMaps(maps, client);
+  const hasZeroPriceItems = items.some((item) => Boolean(item.hasZeroPriceVariant));
+  const equipLevelThreshold = getCurrentSeasonEquipLevelThreshold(maps, items, client);
+
+  return {
+    ...scopeMaps,
     hasZeroPriceItems,
     equipLevelThreshold,
   };
@@ -383,78 +426,83 @@ export function buildWizardWorkspaceResult(
   now: Date = new Date(),
 ): WizardBuildResult {
   const timestamp = now.toISOString();
-  const ctx = getWizardScopeContext(snapshot.maps, snapshot.items, client);
-  const defaultProtectedSet = new Set(DEFAULT_PROTECTED_ITEMS.map(normalizeItemName));
-  const defaultSellSet = new Set(DEFAULT_SELL_ITEMS.map(normalizeItemName));
-
   const currentStateMap = stateMapFromWorkspace(currentWorkspace);
-  const currentCustomById = new Map<string, CustomItem>();
-  for (const item of currentWorkspace.customItems) {
-    currentCustomById.set(normalizeItemName(item.id), item);
-  }
 
-  // 统计清理的系统默认保护项（21项插件推荐保护）
+  // 单次扫描当前自定义物品：建立索引、统计被清理的 21 项系统默认保护、提取用户个人自定义项
+  const currentCustomById = new Map<string, CustomItem>();
   const clearedDefaultProtectedIds = new Set<string>();
+  const userCustomItems: CustomItem[] = [];
   for (const item of currentWorkspace.customItems) {
     const id = normalizeItemName(item.id);
-    if (defaultProtectedSet.has(id)) clearedDefaultProtectedIds.add(id);
+    currentCustomById.set(id, item);
+    if (NORMALIZED_DEFAULT_PROTECTED_SET.has(id)) {
+      clearedDefaultProtectedIds.add(id);
+    } else if (!NORMALIZED_DEFAULT_SELL_SET.has(id)) {
+      userCustomItems.push({ ...item, id });
+    }
   }
+
+  // 单次扫描当前自定义覆写：统计默认保护清理、保留个人覆写
+  const nextCustomOverrideSet = new Set<string>();
+  let hasUserCustomOverride = false;
   for (const overrideId of currentWorkspace.customOverrides) {
     const id = normalizeItemName(overrideId);
-    if (defaultProtectedSet.has(id)) clearedDefaultProtectedIds.add(id);
+    if (NORMALIZED_DEFAULT_PROTECTED_SET.has(id)) {
+      clearedDefaultProtectedIds.add(id);
+    } else if (!NORMALIZED_DEFAULT_SELL_SET.has(id)) {
+      nextCustomOverrideSet.add(id);
+      hasUserCustomOverride = true;
+    }
   }
-  for (const id of currentStateMap.keys()) {
-    if (defaultProtectedSet.has(id)) clearedDefaultProtectedIds.add(id);
+
+  // 合并用户个人自定义项与可选的 19 项插件默认杂物出售，同时构建索引与覆写集合
+  const nextCustomItems: CustomItem[] = [...userCustomItems];
+  const customItemById = new Map<string, CustomItem>();
+  for (const item of userCustomItems) {
+    nextCustomOverrideSet.add(item.id);
+    customItemById.set(item.id, item);
   }
 
-  // 保留用户手工添加/外部导入的个人自定义物品，剥离系统默认保护与默认卖店项
-  const userCustomItems = currentWorkspace.customItems
-    .map((item) => ({ ...item, id: normalizeItemName(item.id) }))
-    .filter((item) => !defaultProtectedSet.has(item.id) && !defaultSellSet.has(item.id));
-  const userCustomItemIds = new Set(userCustomItems.map((item) => item.id));
-  const userCustomOverrides = currentWorkspace.customOverrides
-    .map(normalizeItemName)
-    .filter((id) => !defaultProtectedSet.has(id) && !defaultSellSet.has(id));
-
-  // 根据开关决定是否保留 19 项插件默认杂物出售
-  const defaultSellCustomItems: CustomItem[] = answers.keepDefaultSellMisc
-    ? DEFAULT_SELL_ITEMS.map((name) => {
-        const id = normalizeItemName(name);
-        const existing = currentCustomById.get(id);
-        return existing
-          ? { ...existing, id }
-          : {
-              id,
-              name,
-              category: 'other' as ItemCategory,
-              note: '插件默认出售',
-              createdAt: timestamp,
-            };
-      })
-    : [];
-
-  const nextCustomItems: CustomItem[] = [...userCustomItems, ...defaultSellCustomItems];
-  const nextCustomOverrideSet = new Set<string>([
-    ...userCustomOverrides,
-    ...nextCustomItems.map((item) => item.id),
-  ]);
+  let defaultSellMiscCount = 0;
+  if (answers.keepDefaultSellMisc) {
+    for (const { id, name } of NORMALIZED_DEFAULT_SELL_ITEMS) {
+      const existing = currentCustomById.get(id);
+      const entry: CustomItem = existing
+        ? { ...existing, id }
+        : {
+            id,
+            name,
+            category: 'other',
+            note: '插件默认出售',
+            createdAt: timestamp,
+          };
+      nextCustomItems.push(entry);
+      nextCustomOverrideSet.add(id);
+      customItemById.set(id, entry);
+    }
+    defaultSellMiscCount = NORMALIZED_DEFAULT_SELL_ITEMS.length;
+  }
   const nextCustomOverrides = [...nextCustomOverrideSet];
 
-  // 初始化状态表：保留个人自定义项的现有状态 + 可选写入默认杂物出售
+  // 初始化状态表：统计状态表中残留的默认保护清理，保留个人自定义项状态 + 可选写入默认杂物出售
   const nextStateMap = new Map<string, ItemState>();
-  for (const [id, state] of currentStateMap.entries()) {
-    if (defaultProtectedSet.has(id) || defaultSellSet.has(id)) continue;
-    if (userCustomItemIds.has(id) || nextCustomOverrideSet.has(id)) {
+  for (const [id, state] of currentStateMap) {
+    if (NORMALIZED_DEFAULT_PROTECTED_SET.has(id)) {
+      clearedDefaultProtectedIds.add(id);
+      continue;
+    }
+    if (NORMALIZED_DEFAULT_SELL_SET.has(id)) continue;
+    if (nextCustomOverrideSet.has(id)) {
       nextStateMap.set(id, cloneState(state));
     }
   }
   if (answers.keepDefaultSellMisc) {
-    for (const name of DEFAULT_SELL_ITEMS) {
-      nextStateMap.set(normalizeItemName(name), { skipLoot: false, autoSell: true, protect: false });
+    for (const { id } of NORMALIZED_DEFAULT_SELL_ITEMS) {
+      nextStateMap.set(id, { skipLoot: false, autoSell: true, protect: false });
     }
   }
 
-  // 计算所选副本与当前赛季防误伤保护上下文
+  // 计算所选副本与当前赛季防误伤保护上下文（仅在 buildCurrentSeasonProtection 内部按需算一次品级门槛）
   const selectedDungeonMapIds = resolveWizardSelectedMapIds(snapshot.maps, client, answers);
   const selectedMapSet = new Set(selectedDungeonMapIds);
   const protection = buildCurrentSeasonProtection(
@@ -462,15 +510,25 @@ export function buildWizardWorkspaceResult(
     snapshot.items,
     client,
     selectedMapSet,
-    new Set(),
+    EMPTY_BOSS_SET,
   );
 
   const categoryCounts = createZeroCategoryCounts();
+  const matchedCatalogItems = new Map<string, CatalogItem>();
   let matchedItemCount = 0;
   let protectedCurrentSeasonCount = 0;
+  let hasZeroPriceItems = false;
 
   for (const item of snapshot.items) {
-    if (nextCustomOverrideSet.has(item.id)) continue;
+    if (!hasZeroPriceItems && item.hasZeroPriceVariant) {
+      hasZeroPriceItems = true;
+    }
+    if (nextCustomOverrideSet.has(item.id)) {
+      if (nextStateMap.has(item.id)) {
+        matchedCatalogItems.set(item.id, item);
+      }
+      continue;
+    }
     if (!item.sources || !item.sources.some((source) => selectedMapSet.has(source.mapId))) continue;
     if (isProtectedByUncheckedCurrentSeason(item, protection)) {
       protectedCurrentSeasonCount += 1;
@@ -490,15 +548,16 @@ export function buildWizardWorkspaceResult(
     assertValidState(state);
     if (state.skipLoot || state.autoSell || state.protect) {
       nextStateMap.set(item.id, state);
+      matchedCatalogItems.set(item.id, item);
     }
   }
 
-  const includeCustomScope = nextCustomItems.length > 0 || userCustomOverrides.length > 0;
+  const includeCustomScope = nextCustomItems.length > 0 || hasUserCustomOverride;
   const nextSelectedMapIds = [
     ...(includeCustomScope ? [CUSTOM_SCOPE_ID] : []),
     ...selectedDungeonMapIds,
   ];
-  const effectiveSkipZeroPrice = ctx.hasZeroPriceItems
+  const effectiveSkipZeroPrice = hasZeroPriceItems
     && answers.categoryPolicies.equipment.disposition === 'autoSell'
     ? answers.skipZeroPriceAutoSell
     : false;
@@ -518,8 +577,6 @@ export function buildWizardWorkspaceResult(
   const nextWorkspace = workspaceWithStateMap(baseWorkspace, nextStateMap);
 
   // 使用与 LootForgeApp 导出完全一致的 resolveExportState 生成最终导出名单与预览统计
-  const itemById = new Map<string, CatalogItem>(snapshot.items.map((item) => [item.id, item]));
-  const customItemById = new Map<string, CustomItem>(nextCustomItems.map((item) => [item.id, item]));
   const exportNamedStates: Array<{ name: string; state: ItemState }> = [];
   let skipLootCount = 0;
   let autoSellCount = 0;
@@ -528,7 +585,7 @@ export function buildWizardWorkspaceResult(
 
   for (const [id, state] of nextWorkspace.itemStates) {
     if (!state.skipLoot && !state.autoSell && !state.protect) continue;
-    const item = itemById.get(id);
+    const item = matchedCatalogItems.get(id);
     const isCustomPriority = nextCustomOverrideSet.has(id);
     const resolved = resolveExportState(
       item ?? { category: 'unknown' },
@@ -563,7 +620,7 @@ export function buildWizardWorkspaceResult(
       protectedCurrentSeasonCount,
       clearedDefaultProtectedCount: clearedDefaultProtectedIds.size,
       retainedUserCustomCount: userCustomItems.length,
-      defaultSellMiscCount: defaultSellCustomItems.length,
+      defaultSellMiscCount,
       categoryCounts,
     },
   };
