@@ -1,10 +1,16 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClassifier, slotFromMetadata } from '../src/catalog/classification-core.ts';
 import { orderBossNames, sortItemSources } from './boss-order.mjs';
 import { extractExchangeTargets } from './exchange-targets.mjs';
+import {
+  compactSnapshotSources,
+  computeSnapshotHash,
+  resolveCatalogVersionTag,
+  writeCatalogAndManifest,
+} from './lib/catalog-io.mjs';
+import { DEFAULT_BASE_URL, fetchJson, mapPool } from './lib/http.mjs';
 import { probeZeroPriceVariants, ZERO_PRICE_CANDIDATE_DIFFICULTIES } from './zero-price-probe.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -14,17 +20,10 @@ const args = process.argv.slice(2);
 const clientArg = args.find((a) => a.startsWith('--client='))?.split('=')[1] ?? (args.includes('origin') ? 'origin' : 'std');
 const CLIENT = clientArg === 'origin' ? 'origin' : 'std';
 
-const OUTPUT_PATH = resolve(PROJECT_DIR, `src/catalog/catalog.${CLIENT}.json`);
-const TEMP_PATH = resolve(PROJECT_DIR, `src/catalog/catalog.${CLIENT}.json.tmp`);
-const PUBLIC_SNAPSHOT_PATH = resolve(PROJECT_DIR, `public/data/catalog.${CLIENT}.json`);
-const PUBLIC_MANIFEST_PATH = resolve(PROJECT_DIR, `public/data/manifest.${CLIENT}.json`);
 const TYPE_LABEL_RULES_PATH = resolve(PROJECT_DIR, 'src/catalog/type-label-rules.json');
-const VERSION_RULES_PATH = resolve(PROJECT_DIR, 'src/catalog/version-rules.json');
-const BASE_URL = 'https://node.jx3box.com';
 const CONCURRENCY = 4;
 
 const TYPE_LABEL_RULES = JSON.parse(await readFile(TYPE_LABEL_RULES_PATH, 'utf8'));
-const VERSION_RULES = JSON.parse(await readFile(VERSION_RULES_PATH, 'utf8'));
 
 // 分类逻辑只有一份：与前端 / 重分类脚本共用 classification-core。
 const classifyItem = createClassifier(TYPE_LABEL_RULES);
@@ -40,53 +39,6 @@ function exactName(value) {
 
 function compareText(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function sleep(milliseconds) {
-  return new Promise((resolvePromise) => setTimeout(resolvePromise, milliseconds));
-}
-
-async function fetchJson(path, attempt = 0) {
-  let response;
-  try {
-    response = await fetch(`${BASE_URL}${path}`, {
-      headers: { accept: 'application/json', 'user-agent': 'JX3-Loot-Forge/0.1.1' },
-      signal: AbortSignal.timeout(20_000),
-    });
-  } catch (error) {
-    if (attempt < 4) {
-      await sleep(500 * (2 ** attempt) + Math.random() * 250);
-      return fetchJson(path, attempt + 1);
-    }
-    throw error;
-  }
-  if (!response.ok) {
-    if ((response.status === 408 || response.status === 429 || response.status >= 500) && attempt < 4) {
-      const retryAfter = Number(response.headers.get('retry-after'));
-      const delay = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500 * (2 ** attempt) + Math.random() * 250;
-      await sleep(delay);
-      return fetchJson(path, attempt + 1);
-    }
-    throw new Error(`${path} returned HTTP ${response.status}`);
-  }
-  const value = await response.json();
-  if (value && typeof value === 'object' && !Array.isArray(value) && value.code && value.msg) {
-    throw new Error(`${path} returned business error ${value.code}: ${value.msg}`);
-  }
-  return value;
-}
-
-async function mapPool(values, worker, concurrency = CONCURRENCY) {
-  const output = new Array(values.length);
-  let cursor = 0;
-  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, async () => {
-    while (cursor < values.length) {
-      const index = cursor;
-      cursor += 1;
-      output[index] = await worker(values[index], index);
-    }
-  }));
-  return output;
 }
 
 function assertArray(value, label) {
@@ -129,7 +81,7 @@ async function fetchMetadata(drops) {
     metadataChunksDone += 1;
     if (metadataChunksDone % 25 === 0 || metadataChunksDone === chunks.length) process.stdout.write(`metadata ${metadataChunksDone}/${chunks.length}\n`);
     return value.list;
-  });
+  }, CONCURRENCY);
   const byKey = new Map();
   for (const list of responses) {
     for (const meta of list) {
@@ -161,7 +113,7 @@ async function fetchMetadata(drops) {
     if (list.length > 0 && signatures.size === 1) fallbackByName.set(name, list[0]);
     fallbackDone += 1;
     if (fallbackDone % 25 === 0 || fallbackDone === missingEntries.length) process.stdout.write(`fallback ${fallbackDone}/${missingEntries.length}\n`);
-  });
+  }, CONCURRENCY);
 
   return { byKey, fallbackByName, totalVariants: variants.size, mismatches };
 }
@@ -196,7 +148,7 @@ async function main() {
       failures.push(`MapID ${mapRow.MapID}: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     }
-  });
+  }, CONCURRENCY);
   if (failures.length > 0) throw new Error(`Catalog crawl incomplete:\n${failures.join('\n')}`);
   const rows = fetched.filter(Boolean);
   const allDrops = rows.flatMap((entry) => entry.drops);
@@ -398,34 +350,14 @@ async function main() {
   maps.sort((a, b) => compareText(a.expansion, b.expansion) || compareText(a.name, b.name) || a.mapId - b.mapId);
   items.sort((a, b) => compareText(a.name, b.name));
 
-  function resolveCatalogVersionTag(client, mapList, date = new Date()) {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Shanghai', year: '2-digit', month: '2-digit', day: '2-digit',
-    }).formatToParts(date).map((part) => [part.type, part.value]));
-    const yymmdd = `${parts.year}${parts.month}${parts.day}`;
-    const rule = VERSION_RULES[client];
-    if (client === 'origin') {
-      // 大版本探测：v3=风骨霸刀(风雷刀谷/夕颜阁), v2=弈血上阳(上阳宫/归墟), v1=剑胆琴心(永王行宫/仙侣庭园)
-      const hasFenggu = mapList.some((m) => m.name.includes('风雷刀谷') || m.name.includes('夕颜阁'));
-      const hasYixue = mapList.some((m) => m.name.includes('上阳宫') || m.name.includes('归墟'));
-      const season = hasFenggu ? 'v3' : hasYixue ? 'v2' : 'v1';
-      return `data.${rule.client}_${rule.expansion}_${season}_${yymmdd}`;
-    }
-    const hasCangsheng = mapList.some((m) => m.expansion?.includes('苍生铸世') || m.name?.includes('洛阳之战'));
-    if (hasCangsheng) {
-      return `data.${rule.client}_苍生铸世_v1_${yymmdd}`;
-    }
-    return `data.${rule.client}_${rule.expansion}_${rule.season}_${yymmdd}`;
-  }
-
   const generatedAt = new Date().toISOString();
-  const snapshot = {
+  const snapshot = compactSnapshotSources({
     schemaVersion: 1,
     client: CLIENT,
     catalogVersion: '',
     generatedAt,
     contentHash: '',
-    source: `${BASE_URL}/fb/info?client=${CLIENT}`,
+    source: `${DEFAULT_BASE_URL}/fb/info?client=${CLIENT}`,
     stats: { maps: maps.length, bosses: bossCount, drops: allDrops.length, uniqueItems: items.length },
     completeness: {
       status: 'complete', expectedMapCount: info.length, fetchedMapCount: rows.length,
@@ -434,36 +366,14 @@ async function main() {
     },
     maps,
     items,
-  };
+  });
   // The data hash deliberately excludes crawl time and display version so an
   // unchanged upstream catalog does not trigger a needless client update.
-  const stablePayload = JSON.stringify({ ...snapshot, catalogVersion: '', generatedAt: '', contentHash: '' });
-  const hash = createHash('sha256').update(stablePayload).digest('hex');
+  const hash = computeSnapshotHash(snapshot);
   snapshot.contentHash = hash;
   snapshot.catalogVersion = resolveCatalogVersionTag(CLIENT, maps, new Date(generatedAt));
 
-  const serialized = `${JSON.stringify(snapshot)}\n`;
-  await mkdir(dirname(OUTPUT_PATH), { recursive: true });
-  await mkdir(dirname(PUBLIC_SNAPSHOT_PATH), { recursive: true });
-  await writeFile(TEMP_PATH, serialized, 'utf8');
-  await unlink(OUTPUT_PATH).catch((error) => { if (error.code !== 'ENOENT') throw error; });
-  await rename(TEMP_PATH, OUTPUT_PATH);
-  await writeFile(PUBLIC_SNAPSHOT_PATH, serialized, 'utf8');
-
-  const manifestContent = `${JSON.stringify({
-    schemaVersion: 1,
-    client: snapshot.client,
-    catalogVersion: snapshot.catalogVersion,
-    generatedAt: snapshot.generatedAt,
-    contentHash: snapshot.contentHash,
-    stats: snapshot.stats,
-    completeness: snapshot.completeness,
-    source: snapshot.source,
-    hashAlgorithm: 'sha256-json-v1-excluding-generatedAt-catalogVersion-contentHash',
-    snapshotUrl: `./catalog.${CLIENT}.json`,
-  }, null, 2)}\n`;
-
-  await writeFile(PUBLIC_MANIFEST_PATH, manifestContent, 'utf8');
+  await writeCatalogAndManifest(snapshot, { projectDir: PROJECT_DIR, client: CLIENT });
   process.stdout.write(`${JSON.stringify(snapshot.stats)} hash=${hash}\n`);
 }
 

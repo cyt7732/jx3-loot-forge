@@ -27,8 +27,8 @@ import {
   saveWorkspace,
   validateWorkspace,
 } from '../src/storage/workspace';
-import { buildCatalogItems } from '../src/catalog';
-import type { CatalogItem, CatalogSnapshot } from '../src/domain/types';
+import { buildCatalogItems, hydrateCatalogSnapshot } from '../src/catalog';
+import type { CatalogSnapshot } from '../src/domain/types';
 
 // Mock simple localStorage for tests in Node environment
 const mockStorage: Record<string, string> = {};
@@ -222,7 +222,7 @@ describe('P0-02: Default Items Lifecycle & Zero-Ghost Export Prevention (40 Item
   });
 
   // Dynamically extract the 9 official drops that match DEFAULT_PROTECTED_ITEMS from actual catalog.std.json
-  const realCatalogItems = standardCatalog.items as CatalogItem[];
+  const realCatalogItems = hydrateCatalogSnapshot(standardCatalog).items;
   const protectedNameSet = new Set<string>(DEFAULT_PROTECTED_ITEMS);
   const officialProtectedCatalogItems = realCatalogItems.filter((item) => protectedNameSet.has(item.name));
 

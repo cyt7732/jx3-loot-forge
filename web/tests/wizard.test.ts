@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import standardCatalog from '../src/catalog/catalog.std.json';
 import originCatalog from '../src/catalog/catalog.origin.json';
+import { hydrateCatalogSnapshot } from '../src/catalog';
 import { buildExportBatch } from '../src/config/exporter';
 import { CUSTOM_SCOPE_ID, DEFAULT_PROTECTED_ITEMS, DEFAULT_SELL_ITEMS } from '../src/domain/constants';
 import { createInitialWorkspace, normalizeItemName } from '../src/domain/state';
-import type { CatalogSnapshot, Workspace } from '../src/domain/types';
+import type { Workspace } from '../src/domain/types';
 import {
   WIZARD_CATEGORY_LABELS,
   WIZARD_MISC_CATEGORY_ORDER,
@@ -16,8 +17,8 @@ import {
 } from '../src/domain/wizard';
 import { validateWorkspace } from '../src/storage/workspace';
 
-const stdSnapshot = standardCatalog as unknown as CatalogSnapshot;
-const originSnapshot = originCatalog as unknown as CatalogSnapshot;
+const stdSnapshot = hydrateCatalogSnapshot(standardCatalog);
+const originSnapshot = hydrateCatalogSnapshot(originCatalog);
 
 describe('Setup Wizard domain logic', () => {
   it('computes default legacy scope and applies current-season protection for std and origin', () => {

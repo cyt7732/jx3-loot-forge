@@ -8,10 +8,10 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchJson, mapPool } from './lib/http.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_DIR = resolve(SCRIPT_DIR, '..');
-const BASE_URL = 'https://node.jx3box.com';
 const CONCURRENCY = 5;
 
 const sampleArg = process.argv.find((a) => a.startsWith('--sample='));
@@ -49,36 +49,13 @@ process.stdout.write(`抽样 ${sample.length} 个物品（目标 ${TARGET_SAMPLE
 )}\n`);
 
 async function fetchByName(name) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const response = await fetch(`${BASE_URL}/item_merged/name/${encodeURIComponent(name)}?client=std&strict=1&per=5`, {
-        headers: { accept: 'application/json', 'user-agent': 'JX3-Loot-Forge/probe' },
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const value = await response.json();
-      if (!value || !Array.isArray(value.list)) return null;
-      return value.list.find((meta) => meta.Name === name) ?? value.list[0] ?? null;
-    } catch {
-      await new Promise((r) => setTimeout(r, 400 * (2 ** attempt)));
-    }
+  try {
+    const value = await fetchJson(`/item_merged/name/${encodeURIComponent(name)}?client=std&strict=1&per=5`, { maxRetries: 2 });
+    if (!value || !Array.isArray(value.list)) return null;
+    return value.list.find((meta) => meta.Name === name) ?? value.list[0] ?? null;
+  } catch {
+    return null;
   }
-  return null;
-}
-
-async function mapPool(list, worker, limit) {
-  const results = new Array(list.length);
-  let cursor = 0;
-  const runners = Array.from({ length: Math.min(limit, list.length) }, async () => {
-    for (;;) {
-      const index = cursor;
-      cursor += 1;
-      if (index >= list.length) return;
-      results[index] = await worker(list[index], index);
-    }
-  });
-  await Promise.all(runners);
-  return results;
 }
 
 const probed = [];

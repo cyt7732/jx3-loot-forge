@@ -1,7 +1,13 @@
 import type { CatalogItem, CatalogSnapshot } from '../domain/types';
-import { loadOfficialCatalogCache, saveOfficialCatalogCache } from '../storage/catalog';
+import {
+  compactCatalogSnapshot,
+  hydrateCatalogSnapshot,
+  loadOfficialCatalogCache,
+  saveOfficialCatalogCache,
+} from '../storage/catalog';
 
 export * from './levels';
+export { compactCatalogSnapshot, hydrateCatalogSnapshot };
 
 /**
  * A deliberately tiny placeholder keeps the application shell renderable
@@ -62,48 +68,76 @@ async function parseCatalogPayload(payload: string): Promise<CatalogSnapshot> {
   ) {
     throw new Error('数据目录版本或结构不受支持。');
   }
-  return snapshot as CatalogSnapshot;
+  return hydrateCatalogSnapshot(snapshot);
+}
+
+/**
+ * 对比远端 manifest 与当前本地缓存，有更新时绕过 HTTP 缓存拉取最新数据包、校验哈希并写入缓存。
+ * 返回 true 表示已静默升级并派发 `jx3-catalog-updated` 事件。
+ */
+export async function checkCatalogBackgroundUpdate(
+  client: 'std' | 'origin',
+  currentSnapshot: CatalogSnapshot,
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const manifestUrl = new URL(`./data/manifest.${client}.json?t=${Date.now()}`, window.location.href);
+    const manifestRes = await fetch(manifestUrl, { cache: 'no-store' });
+    if (!manifestRes.ok) return false;
+    const manifest = (await manifestRes.json()) as { contentHash?: string; catalogVersion?: string };
+
+    const manifestHash = typeof manifest.contentHash === 'string' && manifest.contentHash.length > 0
+      ? manifest.contentHash
+      : '';
+    const manifestVersion = typeof manifest.catalogVersion === 'string' && manifest.catalogVersion.length > 0
+      ? manifest.catalogVersion
+      : '';
+
+    // 若 manifest 含 contentHash，仅以 contentHash 为准（避免同日重分类/修正数据但日期版本相同时漏更）；
+    // 仅当 manifest 缺 contentHash 时，才回退比较 catalogVersion。
+    if (manifestHash) {
+      if (manifestHash === currentSnapshot.contentHash) return false;
+    } else if (!manifestVersion || manifestVersion === currentSnapshot.catalogVersion) {
+      return false;
+    }
+
+    const cacheBuster = encodeURIComponent(manifestHash || String(Date.now()));
+    const catalogUrl = new URL(`./data/catalog.${client}.json?v=${cacheBuster}`, window.location.href);
+    const catalogRes = await fetch(catalogUrl, { cache: 'no-store' });
+    if (!catalogRes.ok) return false;
+
+    const newSnapshot = await parseCatalogPayload(await catalogRes.text());
+    if (newSnapshot.client !== client) return false;
+    if (manifestHash && newSnapshot.contentHash !== manifestHash) return false;
+    if (newSnapshot.contentHash === currentSnapshot.contentHash) return false;
+
+    SNAPSHOT_CACHE.set(client, newSnapshot);
+    await saveOfficialCatalogCache(client, newSnapshot);
+
+    window.dispatchEvent(
+      new CustomEvent('jx3-catalog-updated', {
+        detail: { client, catalogVersion: newSnapshot.catalogVersion, snapshot: newSnapshot },
+      }),
+    );
+    return true;
+  } catch {
+    // 忽略后台静默校验网络错误
+    return false;
+  }
 }
 
 function scheduleCatalogBackgroundCheck(client: 'std' | 'origin', currentSnapshot: CatalogSnapshot): void {
   if (BACKGROUND_CHECKED.has(client) || typeof window === 'undefined') return;
   BACKGROUND_CHECKED.add(client);
 
-  const runCheck = async () => {
-    try {
-      const manifestUrl = new URL(`./data/manifest.${client}.json?t=${Date.now()}`, window.location.href);
-      const manifestRes = await fetch(manifestUrl);
-      if (!manifestRes.ok) return;
-      const manifest = (await manifestRes.json()) as { contentHash?: string; catalogVersion?: string };
-
-      if (
-        (manifest.contentHash && manifest.contentHash === currentSnapshot.contentHash)
-        || (manifest.catalogVersion && manifest.catalogVersion === currentSnapshot.catalogVersion)
-      ) {
-        return;
-      }
-
-      const catalogUrl = new URL(`./data/catalog.${client}.json`, window.location.href);
-      const catalogRes = await fetch(catalogUrl);
-      if (!catalogRes.ok) return;
-      const newSnapshot = await parseCatalogPayload(await catalogRes.text());
-      SNAPSHOT_CACHE.set(client, newSnapshot);
-      await saveOfficialCatalogCache(client, newSnapshot);
-
-      window.dispatchEvent(
-        new CustomEvent('jx3-catalog-updated', {
-          detail: { client, catalogVersion: newSnapshot.catalogVersion, snapshot: newSnapshot },
-        }),
-      );
-    } catch {
-      // 忽略后台静默校验网络错误
-    }
+  const runCheck = () => {
+    void checkCatalogBackgroundUpdate(client, currentSnapshot);
   };
 
   if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(() => void runCheck(), { timeout: 3000 });
+    window.requestIdleCallback(runCheck, { timeout: 3000 });
   } else {
-    setTimeout(() => void runCheck(), 1000);
+    setTimeout(runCheck, 1000);
   }
 }
 

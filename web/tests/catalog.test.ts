@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { gzipSync } from 'node:zlib';
+import standardCatalogRaw from '../src/catalog/catalog.std.json';
+import originCatalogRaw from '../src/catalog/catalog.origin.json';
 import {
   DIFFICULTY_GROUPS,
   ERA_DEFINITIONS,
   LEVEL_GROUPS,
   classifyMapDifficulty,
+  compactCatalogSnapshot,
   decodeCatalogPayload,
   findLevelGroup,
   getCurrentSeasonGroup,
@@ -13,10 +16,22 @@ import {
   groupMapsByDifficulty,
   groupMapsByLevel,
   formatCatalogVersion,
+  hydrateCatalogSnapshot,
   isLegacyLevelGroup,
 } from '../src/catalog';
-import { parseCatalogDataPack, selectCatalogSnapshot, validateCatalogSnapshot } from '../src/storage/catalog';
+import {
+  parseCatalogDataPack,
+  selectCatalogSnapshot,
+  validateCatalogSnapshot,
+  type RawCatalogSnapshot,
+} from '../src/storage/catalog';
 import type { CatalogItem, CatalogMap, CatalogSnapshot } from '../src/domain/types';
+import {
+  compactSnapshotSources,
+  computeSnapshotHash,
+  resolveCatalogVersionTag,
+} from '../scripts/lib/catalog-io.mjs';
+import { APP_VERSION, DEFAULT_USER_AGENT, mapPool } from '../scripts/lib/http.mjs';
 
 async function catalogFixture(overrides: Partial<CatalogSnapshot> = {}): Promise<CatalogSnapshot> {
   const snapshot: CatalogSnapshot = {
@@ -320,5 +335,135 @@ describe('catalog level and difficulty grouping', () => {
     const currentSeason = getCurrentSeasonGroup(originMaps, 'origin');
     expect(currentSeason.id).toBe('lv-95');
     expect(currentSeason.name).toBe('剑胆琴心');
+  });
+});
+
+async function compactCatalogFixture(overrides: Partial<RawCatalogSnapshot> = {}): Promise<RawCatalogSnapshot> {
+  const snapshot: RawCatalogSnapshot = {
+    schemaVersion: 1,
+    client: 'std',
+    catalogVersion: 'data.旗舰_苍生铸世_v1_261221',
+    generatedAt: '2026-12-21T00:00:00.000Z',
+    contentHash: '',
+    source: 'fixture',
+    stats: { maps: 1, bosses: 2, drops: 2, uniqueItems: 1 },
+    completeness: {
+      status: 'complete', expectedMapCount: 1, fetchedMapCount: 1,
+      metadataMissing: 0, metadataMismatch: 0, failures: [],
+    },
+    maps: [{ mapId: 10, name: '测试副本', expansion: '苍生铸世', difficulty: '25人普通', bossNames: ['首领甲', '首领乙'], itemIds: ['测试装备'] }],
+    items: [{ id: '测试装备', name: '测试装备', category: 'equipment', sources: [[10, 1], [10, '隐藏宝箱']] }],
+    ...overrides,
+  };
+  const hashInput = JSON.stringify({ ...snapshot, catalogVersion: '', generatedAt: '', contentHash: '' });
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(hashInput));
+  snapshot.contentHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return snapshot;
+}
+
+describe('compact catalog sources format & backward compatibility', () => {
+  it('hydrates compact tuple sources (boss index + string fallback) and preserves legacy objects unchanged', async () => {
+    const compact = await compactCatalogFixture();
+    const hydrated = hydrateCatalogSnapshot(compact);
+
+    expect(hydrated.items[0].sources).toEqual([
+      { mapId: 10, mapName: '测试副本', expansion: '苍生铸世', difficulty: '25人普通', bossName: '首领乙' },
+      { mapId: 10, mapName: '测试副本', expansion: '苍生铸世', difficulty: '25人普通', bossName: '隐藏宝箱' },
+    ]);
+    // 紧凑后再水合保持完全无损
+    expect(compactCatalogSnapshot(hydrated)).toEqual(compact);
+    // 已水合对象再次水合零拷贝返回原引用
+    expect(hydrateCatalogSnapshot(hydrated)).toBe(hydrated);
+  });
+
+  it('validates compact data packs, returns hydrated CatalogSnapshot, and supports secondary validation', async () => {
+    const compact = await compactCatalogFixture();
+    const parsed = await parseCatalogDataPack(JSON.stringify(compact), 'std');
+
+    expect(parsed.items[0].sources).toEqual([
+      { mapId: 10, mapName: '测试副本', expansion: '苍生铸世', difficulty: '25人普通', bossName: '首领乙' },
+      { mapId: 10, mapName: '测试副本', expansion: '苍生铸世', difficulty: '25人普通', bossName: '隐藏宝箱' },
+    ]);
+    // 模拟 parseCatalogDataPack -> saveCatalogOverride 二次校验：水合后仍能通过紧凑哈希校验
+    await expect(validateCatalogSnapshot(parsed, 'std')).resolves.toBe(parsed);
+
+    // 篡改水合后的来源字段（与 maps 不一致）必须拒绝
+    const tampered: CatalogSnapshot = {
+      ...parsed,
+      items: [{
+        ...parsed.items[0],
+        sources: parsed.items[0].sources.map((src, idx) => (idx === 0 ? { ...src, mapName: '伪造副本' } : src)),
+      }],
+    };
+    await expect(validateCatalogSnapshot(tampered, 'std')).rejects.toThrow('哈希校验失败');
+  });
+
+  it('rejects malformed compact tuple sources (out-of-bounds index, empty boss name, unknown map)', async () => {
+    const outOfBounds = await compactCatalogFixture({
+      items: [{ id: '测试装备', name: '测试装备', category: 'equipment', sources: [[10, 99]] }],
+    });
+    await expect(validateCatalogSnapshot(outOfBounds, 'std')).rejects.toThrow('首领索引');
+
+    const emptyBoss = await compactCatalogFixture({
+      items: [{ id: '测试装备', name: '测试装备', category: 'equipment', sources: [[10, '']] }],
+    });
+    await expect(validateCatalogSnapshot(emptyBoss, 'std')).rejects.toThrow('首领名称');
+
+    const unknownMap = await compactCatalogFixture({
+      items: [{ id: '测试装备', name: '测试装备', category: 'equipment', sources: [[999, 0]] }],
+    });
+    await expect(validateCatalogSnapshot(unknownMap, 'std')).rejects.toThrow('来源 MapID');
+  });
+
+  it('validates packaged std and origin compact catalogs and confirms substantial size savings', async () => {
+    for (const [client, raw] of [['std', standardCatalogRaw], ['origin', originCatalogRaw]] as const) {
+      expect(Array.isArray(raw.items[0].sources[0])).toBe(true);
+
+      const validated = await validateCatalogSnapshot(raw, client);
+      expect(validated.items.length).toBe(raw.stats.uniqueItems);
+      expect(validated.items[0].sources[0]).toMatchObject({
+        mapId: expect.any(Number),
+        mapName: expect.any(String),
+        expansion: expect.any(String),
+        difficulty: expect.any(String),
+        bossName: expect.any(String),
+      });
+
+      const compactBytes = Buffer.byteLength(JSON.stringify(raw), 'utf8');
+      const expandedBytes = Buffer.byteLength(JSON.stringify(validated), 'utf8');
+      expect(compactBytes).toBeLessThan(expandedBytes * 0.6);
+    }
+  });
+});
+
+describe('shared crawler/build helper libraries', () => {
+  it('reads dynamic User-Agent from VERSION.json and maps concurrency pool in order', async () => {
+    expect(APP_VERSION).toMatch(/^\d+\.\d+\.\d+/u);
+    expect(DEFAULT_USER_AGENT).toBe(`JX3-Loot-Forge/${APP_VERSION}`);
+    const out = await mapPool([1, 2, 3, 4], async (n: number) => n * 10, 2);
+    expect(out).toEqual([10, 20, 30, 40]);
+  });
+
+  it('resolves standardized catalog version tags and compacts/hashes snapshots consistently', () => {
+    const fixedDate = new Date('2026-12-26T04:00:00.000Z');
+    expect(resolveCatalogVersionTag('std', [{ name: '洛阳之战', expansion: '苍生铸世' }], fixedDate))
+      .toBe('data.旗舰_苍生铸世_v1_261226');
+    expect(resolveCatalogVersionTag('origin', [{ name: '风雷刀谷', expansion: '剑胆琴心' }], fixedDate))
+      .toBe('data.缘起_剑胆琴心_v3_261226');
+    expect(resolveCatalogVersionTag('origin', [{ name: '上阳宫', expansion: '剑胆琴心' }], fixedDate))
+      .toBe('data.缘起_剑胆琴心_v2_261226');
+
+    const expanded = {
+      schemaVersion: 1,
+      client: 'std',
+      catalogVersion: '',
+      generatedAt: '',
+      contentHash: '',
+      maps: [{ mapId: 1, name: '副本', expansion: '苍生铸世', difficulty: '25人普通', bossNames: ['甲'], itemIds: ['物'] }],
+      items: [{ id: '物', name: '物', category: 'equipment', sources: [{ mapId: 1, mapName: '副本', expansion: '苍生铸世', difficulty: '25人普通', bossName: '甲' }] }],
+    };
+    const compacted = compactSnapshotSources(expanded);
+    expect(compacted.items[0].sources).toEqual([[1, 0]]);
+    expect(computeSnapshotHash(compacted)).toMatch(/^[a-f0-9]{64}$/u);
   });
 });

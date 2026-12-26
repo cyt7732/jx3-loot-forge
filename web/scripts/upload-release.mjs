@@ -31,7 +31,7 @@ const releaseRes = await fetch(`https://api.github.com/repos/${repo}/releases/ta
 if (!releaseRes.ok) throw new Error(`Failed to fetch release: ${releaseRes.status} ${await releaseRes.text()}`);
 const releaseData = await releaseRes.json();
 
-const releaseNotesPath = resolve(PROJECT_DIR, `artifacts/剑网3掉落工坊-v${versionData.appVersion}/RELEASE_NOTES.md`);
+const releaseNotesPath = resolve(PROJECT_DIR, `artifacts/jx3-loot-forge-v${versionData.appVersion}/RELEASE_NOTES.md`);
 try {
   const notesContent = await readFile(releaseNotesPath, 'utf8');
   console.log('[INFO] Updating release description from RELEASE_NOTES.md...');

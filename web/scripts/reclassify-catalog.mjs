@@ -1,9 +1,13 @@
-import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClassifier } from '../src/catalog/classification-core.ts';
-import { formatCatalogVersion } from '../src/catalog/levels.ts';
+import {
+  compactSnapshotSources,
+  computeSnapshotHash,
+  resolveCatalogVersionTag,
+  writeCatalogAndManifest,
+} from './lib/catalog-io.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_DIR = resolve(SCRIPT_DIR, '..');
@@ -74,49 +78,33 @@ function validateSnapshot(value, expectedClient) {
 
 async function reclassifyClient(client) {
   const sourcePath = resolve(PROJECT_DIR, `src/catalog/catalog.${client}.json`);
-  const publicSnapshotPath = resolve(PROJECT_DIR, `public/data/catalog.${client}.json`);
-  const publicManifestPath = resolve(PROJECT_DIR, `public/data/manifest.${client}.json`);
-
   const currentSnapshot = JSON.parse(await readFile(sourcePath, 'utf8'));
   validateSnapshot(currentSnapshot, client);
+
   currentSnapshot.items = currentSnapshot.items.map(reclassifyItem);
-  validateSnapshot(currentSnapshot, client);
+  const compactedSnapshot = compactSnapshotSources(currentSnapshot);
+  validateSnapshot(compactedSnapshot, client);
 
-  const stablePayload = JSON.stringify({ ...currentSnapshot, catalogVersion: '', generatedAt: '', contentHash: '' });
-  const contentHash = createHash('sha256').update(stablePayload).digest('hex');
-  const generatedAt = typeof currentSnapshot.generatedAt === 'string' && currentSnapshot.generatedAt ? currentSnapshot.generatedAt : '1970-01-01T00:00:00.000Z';
-  currentSnapshot.generatedAt = generatedAt;
-  currentSnapshot.contentHash = contentHash;
-  currentSnapshot.catalogVersion = formatCatalogVersion(
-    typeof currentSnapshot.catalogVersion === 'string' ? currentSnapshot.catalogVersion : '',
-    client,
-  );
+  const generatedAt = typeof compactedSnapshot.generatedAt === 'string' && compactedSnapshot.generatedAt
+    ? compactedSnapshot.generatedAt
+    : '1970-01-01T00:00:00.000Z';
+  const existingVersion = typeof compactedSnapshot.catalogVersion === 'string' ? compactedSnapshot.catalogVersion : '';
+  const contentHash = computeSnapshotHash(compactedSnapshot);
 
-  const serialized = `${JSON.stringify(currentSnapshot)}\n`;
-  await writeFile(sourcePath, serialized, 'utf8');
-  await writeFile(publicSnapshotPath, serialized, 'utf8');
+  compactedSnapshot.generatedAt = generatedAt;
+  compactedSnapshot.contentHash = contentHash;
+  compactedSnapshot.catalogVersion = existingVersion.startsWith('data.')
+    ? existingVersion
+    : resolveCatalogVersionTag(client, compactedSnapshot.maps, new Date(generatedAt));
 
-  const manifest = {
-    schemaVersion: 1,
-    client: currentSnapshot.client,
-    catalogVersion: currentSnapshot.catalogVersion,
-    generatedAt: currentSnapshot.generatedAt,
-    contentHash: currentSnapshot.contentHash,
-    stats: currentSnapshot.stats,
-    completeness: currentSnapshot.completeness,
-    source: currentSnapshot.source,
-    hashAlgorithm: 'sha256-json-v1-excluding-generatedAt-catalogVersion-contentHash',
-    snapshotUrl: `./catalog.${client}.json`,
-  };
-  const manifestSerialized = `${JSON.stringify(manifest, null, 2)}\n`;
-  await writeFile(publicManifestPath, manifestSerialized, 'utf8');
+  await writeCatalogAndManifest(compactedSnapshot, { projectDir: PROJECT_DIR, client });
 
   const categoryCounts = Object.fromEntries(
-    [...currentSnapshot.items.reduce((counts, item) => counts.set(item.category, (counts.get(item.category) ?? 0) + 1), new Map())]
+    [...compactedSnapshot.items.reduce((counts, item) => counts.set(item.category, (counts.get(item.category) ?? 0) + 1), new Map())]
       .sort(([left], [right]) => left.localeCompare(right)),
   );
-  const withSubtype = currentSnapshot.items.filter((item) => item.subtype).length;
-  process.stdout.write(`[${client}] ${JSON.stringify({ ...currentSnapshot.stats, withSubtype, categoryCounts })} hash=${contentHash} catalogVersion=${currentSnapshot.catalogVersion}\n`);
+  const withSubtype = compactedSnapshot.items.filter((item) => item.subtype).length;
+  process.stdout.write(`[${client}] ${JSON.stringify({ ...compactedSnapshot.stats, withSubtype, categoryCounts })} hash=${contentHash} catalogVersion=${compactedSnapshot.catalogVersion}\n`);
 }
 
 await reclassifyClient('std');

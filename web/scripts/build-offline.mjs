@@ -29,12 +29,17 @@ html = html.replace(stylesheetMatch[0], () => `<style>${css.replace(/<\/style/gi
 const scriptMatch = html.match(/<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>/u);
 if (!scriptMatch) throw new Error('Offline build did not produce one module script.');
 const javascript = await readFile(localAssetPath(scriptMatch[1]), 'utf8');
-const logoBuffer = await readFile(resolve(PROJECT_DIR, 'src/assets/logo.jpg'));
-const logoBase64 = `data:image/jpeg;base64,${logoBuffer.toString('base64')}`;
-const inlinedJs = javascript.replace(/(["'`])\.\/logo\.jpg\1/gu, JSON.stringify(logoBase64));
-if (inlinedJs.includes('./logo.jpg')) throw new Error('Offline build failed to inline logo asset.');
+let inlinedJs = javascript;
+if (inlinedJs.includes('./logo.jpg')) {
+  const logoBuffer = await readFile(resolve(PROJECT_DIR, 'src/assets/logo.jpg'));
+  const logoBase64 = `data:image/jpeg;base64,${logoBuffer.toString('base64')}`;
+  inlinedJs = inlinedJs.replace(/(["'`])\.\/logo\.jpg\1/gu, JSON.stringify(logoBase64));
+  if (inlinedJs.includes('./logo.jpg')) throw new Error('Offline build failed to inline logo asset.');
+}
 html = html.replace(scriptMatch[0], () => `<script type="module">${inlinedJs.replace(/<\/script/giu, '<\\/script')}</script>`);
-html = html.replace(/<link rel="icon"[^>]*>/u, `<link rel="icon" type="image/jpeg" href="${logoBase64}" />`);
+const faviconBuffer = await readFile(resolve(PROJECT_DIR, 'public/favicon.svg'));
+const faviconBase64 = `data:image/svg+xml;base64,${faviconBuffer.toString('base64')}`;
+html = html.replace(/<link rel="icon"[^>]*>/u, `<link rel="icon" type="image/svg+xml" href="${faviconBase64}" />`);
 const CATALOG_STD_PATH = resolve(PROJECT_DIR, 'src/catalog/catalog.std.json');
 const CATALOG_ORIGIN_PATH = resolve(PROJECT_DIR, 'src/catalog/catalog.origin.json');
 

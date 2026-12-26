@@ -6,16 +6,17 @@ import {
   getCurrentSeasonEquipLevelThreshold,
   getLegacyMaps,
   groupMapsByLevel,
+  hydrateCatalogSnapshot,
   isProtectedByUncheckedCurrentSeason,
 } from '../src/catalog';
 import { sourceKey } from '../src/ui/LootForgeApp';
-import type { CatalogSnapshot, Workspace } from '../src/domain/types';
+import type { Workspace } from '../src/domain/types';
 import { createInitialWorkspace, resolveExportState } from '../src/domain/state';
 import { validateWorkspace } from '../src/storage/workspace';
 import { CUSTOM_SCOPE_ID } from '../src/domain/constants';
 
 describe('v1.2.2 UI Regressions & Scope Interactions', () => {
-  const snapshot = standardCatalog as unknown as CatalogSnapshot;
+  const snapshot = hydrateCatalogSnapshot(standardCatalog);
 
   describe('Focus Current Season under Search Query', () => {
     it('reliably locates Lv.130 current season group from raw snapshot even when search query filters other levels', () => {
@@ -179,7 +180,7 @@ describe('v1.2.2 UI Regressions & Scope Interactions', () => {
   });
 
   describe('v1.6.9 Unchecked Current Season & Wulin Tongjian Protection', () => {
-    const originSnapshot = originCatalog as unknown as CatalogSnapshot;
+    const originSnapshot = hydrateCatalogSnapshot(originCatalog);
 
     it('handles empty placeholder catalog safely during initial render before hydration', () => {
       const emptyStd = buildCurrentSeasonProtection([], [], 'std', new Set([CUSTOM_SCOPE_ID]), new Set());
@@ -336,7 +337,7 @@ describe('v1.2.2 UI Regressions & Scope Interactions', () => {
     });
 
     it('marks zero-price std equipment variants accurately without false positives on 25-man normal/hero gear', () => {
-      const originSnapshot = originCatalog as unknown as CatalogSnapshot;
+      const originSnapshot = hydrateCatalogSnapshot(originCatalog);
       const byName = new Map(snapshot.items.map((item) => [item.name, item]));
       for (const expectedZeroName of ['万槊枪', '凌踪冠', '云散剑', '丘墟冠', '凝息衣', '寻踪觅宝·云徊剑']) {
         expect(byName.get(expectedZeroName)?.hasZeroPriceVariant).toBe(true);
