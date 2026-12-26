@@ -6,8 +6,6 @@ import { CUSTOM_SCOPE_ID, DEFAULT_FILTERS, DEFAULT_PROTECTED_ITEMS, DEFAULT_SELL
 import * as stateModule from '../src/domain/state';
 import {
   compareCodePoints,
-  createCategoryActionRules,
-  createEquipmentBulkRules,
   createInitialWorkspace,
   normalizeItemName,
 } from '../src/domain/state';
@@ -447,10 +445,8 @@ describe('buildWizardWorkspaceResult & getWizardExamples performance and parity'
 });
 
 describe('cleaned exports and backward compatibility', () => {
-  it('retains createEquipmentBulkRules (used by LootForgeApp) with exact parity to createCategoryActionRules', () => {
-    for (const disposition of ['autoSell', 'protect', 'none'] as const) {
-      expect(createEquipmentBulkRules(disposition)).toEqual(createCategoryActionRules('equipment', disposition));
-    }
+  it('removes unused createEquipmentBulkRules export once LootForgeApp no longer calls it', () => {
+    expect('createEquipmentBulkRules' in stateModule).toBe(false);
   });
 
   it('removes unused WIZARD_CORE_CATEGORIES and itemMetaText exports', () => {

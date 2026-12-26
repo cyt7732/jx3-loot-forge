@@ -190,10 +190,6 @@ export function createCategoryActionRules(category: ItemCategory | 'all', action
   return rules;
 }
 
-export function createEquipmentBulkRules(disposition: 'autoSell' | 'protect' | 'none'): BulkRuleSet {
-  return createCategoryActionRules('equipment', disposition);
-}
-
 function applyDirective(state: ItemState, field: StateField, directive: RuleDirective): ItemState {
   if (directive === 'unchanged') return state;
   return setStateField(state, field, directive === 'enable');

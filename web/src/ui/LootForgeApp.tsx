@@ -4,7 +4,7 @@ import {
   getLegacyMaps,
   isProtectedByUncheckedCurrentSeason,
 } from '../catalog';
-import { buildExportBatch } from '../config/exporter';
+import { buildExportFile } from '../config/exporter';
 import { parseManagedConfig, previewImport, validateItemName } from '../config/importer';
 import {
   CATEGORY_LABELS,
@@ -491,8 +491,8 @@ export function LootForgeApp() {
 
     if (autoExport) {
       try {
-        const batch = buildExportBatch(result.exportNamedStates);
-        downloadBatchFile(batch.combined);
+        const exportResult = buildExportFile(result.exportNamedStates, 'combined');
+        downloadBatchFile(exportResult.file);
         const skipNotes: string[] = [];
         if (result.summary.protectedCurrentSeasonCount > 0) {
           skipNotes.push(`${result.summary.protectedCurrentSeasonCount} 项当赛季掉落`);
@@ -503,8 +503,8 @@ export function LootForgeApp() {
         setToast({
           tone: 'success',
           message: skipNotes.length > 0
-            ? `向导配置已应用并导出：${batch.fingerprint}（已自动避让 ${skipNotes.join('、')}）`
-            : `向导配置已应用并导出：${batch.fingerprint}`,
+            ? `向导配置已应用并导出：${exportResult.fingerprint}（已自动避让 ${skipNotes.join('、')}）`
+            : `向导配置已应用并导出：${exportResult.fingerprint}`,
         });
       } catch (error) {
         setToast({
@@ -668,22 +668,16 @@ export function LootForgeApp() {
         return;
       }
       const { namedStates, protectedSkippedCount, zeroPriceSkippedCount } = createExportPayload();
-      const batch = buildExportBatch(namedStates);
-      if (kind === 'combined') {
-        downloadBatchFile(batch.combined);
-      } else if (kind === 'pickup') {
-        downloadBatchFile(batch.pickup);
-      } else if (kind === 'sell') {
-        downloadBatchFile(batch.sell);
-      }
+      const result = buildExportFile(namedStates, kind);
+      downloadBatchFile(result.file);
       const skipNotes: string[] = [];
       if (protectedSkippedCount > 0) skipNotes.push(`${protectedSkippedCount} 项未勾选当前赛季掉落`);
       if (zeroPriceSkippedCount > 0) skipNotes.push(`${zeroPriceSkippedCount} 项 0 金/单刷装备出售`);
       setToast({
         tone: 'success',
         message: skipNotes.length > 0
-          ? `配置已生成：${batch.fingerprint}（已自动避让 ${skipNotes.join('、')}）`
-          : `配置已生成：${batch.fingerprint}`,
+          ? `配置已生成：${result.fingerprint}（已自动避让 ${skipNotes.join('、')}）`
+          : `配置已生成：${result.fingerprint}`,
       });
     } catch (error) {
       setToast({ tone: 'error', message: error instanceof Error ? error.message : String(error) });
