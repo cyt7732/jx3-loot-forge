@@ -1,4 +1,5 @@
 import type { RefObject } from 'react';
+import logoUrl from '../assets/logo.jpg';
 import { formatCatalogVersion } from '../catalog';
 import { APP_NAME, APP_NAME_EN, APP_VERSION, AUTHOR, type GameClient } from '../domain/constants';
 import type { CatalogSnapshot } from '../domain/types';
@@ -44,7 +45,7 @@ export function TopBar({
   return (
     <header className="topbar">
       <div className="brand-block">
-        <img className="brand-logo" src="./logo.jpg" alt={APP_NAME} />
+        <img className="brand-logo" src={logoUrl} alt={APP_NAME} />
         <div className="brand-meta">
           <div className="brand-line">
             <h1>{APP_NAME}</h1>

@@ -55,9 +55,18 @@ function ChangelogEntryBlock({ entry, isCurrent }: { entry: ChangelogEntry; isCu
   );
 }
 
-export function ChangelogDialog({ onClose }: { onClose: () => void }) {
-  const entries = CHANGELOG_ENTRIES;
-  const [selection, setSelection] = useState<ChangelogSelection>('latest');
+type ChangelogDialogProps = {
+  onClose: () => void;
+  initialSelection?: ChangelogSelection;
+  entries?: ChangelogEntry[];
+};
+
+export function ChangelogDialog({
+  onClose,
+  initialSelection = 'latest',
+  entries = CHANGELOG_ENTRIES,
+}: ChangelogDialogProps) {
+  const [selection, setSelection] = useState<ChangelogSelection>(initialSelection);
   const [menuOpen, setMenuOpen] = useState(false);
   const scopeRef = useRef<HTMLDivElement>(null);
 
@@ -128,8 +137,8 @@ export function ChangelogDialog({ onClose }: { onClose: () => void }) {
         <p className="modal-copy">暂无更新日志数据。</p>
       ) : (
         <div className="cl-list">
-          {visibleEntries.map((entry, index) => (
-            <ChangelogEntryBlock entry={entry} isCurrent={index === 0} key={entry.version} />
+          {visibleEntries.map((entry) => (
+            <ChangelogEntryBlock entry={entry} isCurrent={entry.version === APP_VERSION} key={entry.version} />
           ))}
         </div>
       )}

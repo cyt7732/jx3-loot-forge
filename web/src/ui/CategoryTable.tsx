@@ -1,6 +1,7 @@
 import type { BatchActionType, ItemCategory, ItemState } from '../domain/types';
 import { CATEGORY_LABELS } from '../domain/constants';
 import { CATEGORY_ICONS } from './display';
+import { handleAccessibleButtonKeyDown } from './hooks/keyboard';
 import { ItemDrawer } from './ItemDrawer';
 import type { DrawerSort, DrawerSortKey } from './drawer-sort';
 import type { CategorySummary, DrawerStateView, ItemDisposition, ViewItem } from './types';
@@ -63,6 +64,7 @@ export function CategoryTable({
               <div
                 className="col-cat cat-info-cell"
                 onClick={() => onExpandCategory(category)}
+                onKeyDown={(event) => handleAccessibleButtonKeyDown(event, () => onExpandCategory(category))}
                 role="button"
                 tabIndex={0}
                 title="点击展开/收起该分类下的物品明细"

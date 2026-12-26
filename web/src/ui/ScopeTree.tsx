@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { CatalogMap } from '../domain/types';
 import { CUSTOM_SCOPE_ID } from '../domain/constants';
 import { sourceKey } from './display';
+import { handleAccessibleButtonKeyDown } from './hooks/keyboard';
 import { ChevronIcon } from './primitives';
 import type { FocusedScope, ScopeLevelGroup } from './types';
 import type { GameClient } from '../domain/constants';
@@ -53,12 +54,17 @@ export function ScopeTree({
     };
   };
 
+  const toggleCustomFocus = () => {
+    setFocusedScope((curr) => (curr.type === 'custom' ? { type: 'all' } : { type: 'custom' }));
+  };
+
   return (
     <nav className="dungeon-tree" aria-label="副本范围">
       <div className={`tree-group custom-scope-group ${selectedMaps.has(CUSTOM_SCOPE_ID) ? 'active' : ''} ${focusedScope.type === 'custom' ? 'is-focused' : ''}`}>
         <div
           className={`custom-scope-row ${focusedScope.type === 'custom' ? 'focused-row' : ''}`}
-          onClick={() => setFocusedScope((curr) => (curr.type === 'custom' ? { type: 'all' } : { type: 'custom' }))}
+          onClick={toggleCustomFocus}
+          onKeyDown={(event) => handleAccessibleButtonKeyDown(event, toggleCustomFocus)}
           role="button"
           tabIndex={0}
           title="点击单选聚焦：只看并管理用户自定义物品"

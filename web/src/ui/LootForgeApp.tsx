@@ -1,92 +1,64 @@
-'use client';
-
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  buildCatalogItems,
-  buildCurrentSeasonProtection,
-  catalogSnapshot,
   getCurrentSeasonGroup,
-  getLegacyEquipment,
   getLegacyMaps,
-  groupMapsByDifficulty,
-  groupMapsByLevel,
   isProtectedByUncheckedCurrentSeason,
-  loadCatalogSnapshot,
 } from '../catalog';
 import { buildExportBatch } from '../config/exporter';
 import { parseManagedConfig, previewImport, validateItemName } from '../config/importer';
-import { ChangelogDialog } from './ChangelogDialog';
-import { SetupWizardDialog } from './SetupWizardDialog';
-import type { WizardBuildResult } from '../domain/wizard';
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
-  CLIENT_STORAGE_KEY,
   CUSTOM_SCOPE_ID,
-  DEFAULT_PROTECTED_ITEMS,
   THEME_STORAGE_KEY,
-  type GameClient,
 } from '../domain/constants';
 import {
   applyChanges,
   cloneState,
   createCategoryActionRules,
   createEmptyBulkRules,
-  createEquipmentBulkRules,
-  createInitialWorkspace,
   normalizeItemName,
   previewBulkRules,
   removeCustomItemFromWorkspace,
   resolveExportState,
   setStateField,
-  shouldSkipZeroPriceAutoSell,
-  stateMapFromWorkspace,
   workspaceWithStateMap,
 } from '../domain/state';
 import type {
   BatchActionType,
   BulkRuleSet,
   CatalogMap,
-  CatalogSnapshot,
   ItemCategory,
   ItemState,
   StateField,
   Workspace,
 } from '../domain/types';
+import type { WizardBuildResult } from '../domain/wizard';
 import { assertGbkEncodable, decodeGbk } from '../encoding/gbk';
 import {
-  clearCatalogOverride,
-  loadCatalogOverride,
-  parseCatalogDataPack,
-  saveCatalogOverride,
-  selectCatalogSnapshot,
-} from '../storage/catalog';
-import {
-  assertFileSizeWithinLimit,
-  executeDebouncedSave,
   exportWorkspaceBackup,
-  handleWorkspaceInitialization,
-  saveWorkspace,
-  MAX_DATA_PACK_BYTES,
   readWorkspaceBackupFile,
   resetWorkspace,
 } from '../storage/workspace';
 import { downloadText } from '../utils/download';
 import { CategoryTable } from './CategoryTable';
+import { ChangelogDialog } from './ChangelogDialog';
 import { CustomItemsDialog, EmptyExportWarningDialog, ImportConfigDialog, WorkspaceDialog } from './Dialogs';
-import { downloadBatchFile, shanghaiDateStamp } from './display';
-import { applyDrawerSort, nextDrawerSort, DRAWER_PAGE_SIZE, type DrawerSort, type DrawerSortKey } from './drawer-sort';
-import { ScopeTree } from './ScopeTree';
+import { downloadBatchFile, shanghaiDateStamp, sourceKey } from './display';
+import { nextDrawerSort, type DrawerSort, type DrawerSortKey } from './drawer-sort';
+import { useCatalogSession } from './hooks/useCatalogSession';
+import { useModalFocusTrap } from './hooks/useModalFocusTrap';
+import { useScopedWorkbench } from './hooks/useScopedWorkbench';
 import { ToastCard } from './primitives';
+import { ScopeTree } from './ScopeTree';
+import { SetupWizardDialog } from './SetupWizardDialog';
 import { TopBar } from './TopBar';
 import type {
   DialogName,
   DrawerStateView,
   ExportKind,
-  FocusedScope,
   ImportDraft,
   ItemDisposition,
-  ScopeLevelGroup,
   ThemeMode,
   Toast,
   ViewItem,
@@ -95,13 +67,17 @@ import type {
 // 兼容历史导入路径：sourceKey 此前直接从本模块导出
 export { sourceKey } from './display';
 
+function readStoredTheme(): ThemeMode {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY) as ThemeMode | null;
+    return saved === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
 export function LootForgeApp() {
-  const [activeSnapshot, setActiveSnapshot] = useState(catalogSnapshot);
-  const [embeddedSnapshot, setEmbeddedSnapshot] = useState<CatalogSnapshot | null>(null);
-  const [workspace, setWorkspace] = useState<Workspace>(() => createInitialWorkspace(catalogSnapshot.catalogVersion));
-  const [hydrated, setHydrated] = useState(false);
-  const [persistenceEnabled, setPersistenceEnabled] = useState(false);
-  const [catalogIndexed, setCatalogIndexed] = useState(false);
   const [scopeQuery, setScopeQuery] = useState('');
   const [dialog, setDialog] = useState<DialogName>(null);
   const [toast, setToast] = useState<Toast>(null);
@@ -115,31 +91,102 @@ export function LootForgeApp() {
   const [drawerSort, setDrawerSort] = useState<DrawerSort>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [pendingExportKind, setPendingExportKind] = useState<ExportKind>('combined');
-  const [focusedScope, setFocusedScope] = useState<FocusedScope>({ type: 'all' });
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    if (typeof window === 'undefined') return 'dark';
-    try {
-      const saved = localStorage.getItem(THEME_STORAGE_KEY) as ThemeMode | null;
-      return saved === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
-
-  const [client, setClient] = useState<GameClient>(() => {
-    if (typeof window === 'undefined') return 'std';
-    try {
-      const saved = localStorage.getItem(CLIENT_STORAGE_KEY) as GameClient | null;
-      return saved === 'origin' ? 'origin' : 'std';
-    } catch {
-      return 'std';
-    }
-  });
+  const [theme, setTheme] = useState<ThemeMode>(readStoredTheme);
 
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const configInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const dataPackInputRef = useRef<HTMLInputElement>(null);
+  const resetFocusedScopeRef = useRef<() => void>(() => undefined);
+
+  const handleNotify = useCallback((nextToast: NonNullable<Toast>) => {
+    setToast(nextToast);
+  }, []);
+
+  const handleCloseDialog = useCallback(() => {
+    setDialog(null);
+  }, []);
+
+  const handleBeforeSwitchClient = useCallback(() => {
+    setDialog((curr) => (curr === 'wizard' ? null : curr));
+  }, []);
+
+  const handleResetTransientState = useCallback(() => {
+    setUndoWorkspace(null);
+    setExpandedCategory(null);
+    setDrawerQuery('');
+    setDrawerPage(1);
+    setImportDraft(null);
+    resetFocusedScopeRef.current();
+    setDialog((curr) => (curr === 'import' || curr === 'wizard' ? null : curr));
+  }, []);
+
+  const {
+    client,
+    activeSnapshot,
+    embeddedSnapshot,
+    workspace,
+    setWorkspace,
+    catalogIndexed,
+    switchClient,
+    importDataPackFile,
+    checkCatalogUpdate,
+    restoreEmbeddedCatalog,
+  } = useCatalogSession({
+    onNotify: handleNotify,
+    onResetTransientState: handleResetTransientState,
+    onCloseDialog: handleCloseDialog,
+    onBeforeSwitchClient: handleBeforeSwitchClient,
+  });
+
+  const {
+    focusedScope,
+    setFocusedScope,
+    resetFocusedScope,
+    activeCatalogItems,
+    stateMap,
+    customOverrides,
+    catalogIdSet,
+    allItems,
+    selectedMaps,
+    selectedBosses,
+    hasScope,
+    hasScopeInView,
+    levelGroups,
+    customCount,
+    currentSeasonProtection,
+    scopedItems,
+    scopeStats,
+    categoryWorkbenchSummaries,
+    hasZeroPriceCatalogItems,
+    zeroPriceActiveCount,
+    drawerItems,
+    drawerTotalPages,
+    currentDrawerPage,
+    visibleDrawerItems,
+    currentScopeLabel,
+    workbenchHeadingTitle,
+    isCurrentScopeChecked,
+    matchesExportScope,
+    matchesRawSelectedMaps,
+  } = useScopedWorkbench({
+    activeSnapshot,
+    catalogIndexed,
+    client,
+    workspace,
+    scopeQuery,
+    expandedCategory,
+    drawerQuery,
+    drawerStateView,
+    drawerPage,
+    drawerSort,
+  });
+
+  useEffect(() => {
+    resetFocusedScopeRef.current = resetFocusedScope;
+  }, [resetFocusedScope]);
+
+  useModalFocusTrap(dialog, handleCloseDialog);
 
   useEffect(() => {
     try {
@@ -152,12 +199,21 @@ export function LootForgeApp() {
   }, [theme]);
 
   useEffect(() => {
-    try {
-      document.documentElement.setAttribute('data-client', client);
-    } catch {
-      // 忽略 DOM 属性同步异常
-    }
-  }, [client]);
+    if (!exportMenuOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [exportMenuOpen]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const toggleTheme = () => {
     const nextTheme: ThemeMode = theme === 'dark' ? 'light' : 'dark';
@@ -172,358 +228,7 @@ export function LootForgeApp() {
     }
   };
 
-  const switchClient = async (targetClient: GameClient) => {
-    if (targetClient === client) return;
-    if (dialog === 'wizard') setDialog(null);
-    try {
-      if (hydrated && persistenceEnabled) {
-        saveWorkspace(workspace, client);
-      }
-      setClient(targetClient);
-      localStorage.setItem(CLIENT_STORAGE_KEY, targetClient);
-      document.documentElement.setAttribute('data-client', targetClient);
-
-      const [nextEmbedded, nextOverride] = await Promise.all([
-        loadCatalogSnapshot(targetClient),
-        loadCatalogOverride(targetClient).catch(() => null),
-      ]);
-      // 与启动路径保持一致：导入的数据包若比内置数据新，同样优先生效
-      const selection = selectCatalogSnapshot(nextEmbedded, nextOverride);
-      setEmbeddedSnapshot(nextEmbedded);
-      setActiveSnapshot(selection.snapshot);
-
-      const { workspace: restoredWorkspace, persistenceEnabled: isPersistent } = handleWorkspaceInitialization(
-        selection.snapshot.catalogVersion,
-        (notif) => setToast(notif),
-        targetClient,
-      );
-      setWorkspace(restoredWorkspace);
-      setPersistenceEnabled(isPersistent);
-      setFocusedScope({ type: 'all' });
-      setToast({
-        tone: 'success',
-        message: `已切换至「${targetClient === 'origin' ? '缘起怀旧服' : '旗舰正式服'}」数据`,
-      });
-    } catch (error) {
-      setToast({
-        tone: 'error',
-        message: `切换客户端失败：${error instanceof Error ? error.message : String(error)}`,
-      });
-    }
-  };
-
-  useEffect(() => {
-    if (!exportMenuOpen) return;
-    const handleClickOutside = (event: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
-        setExportMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [exportMenuOpen]);
-
-  useEffect(() => {
-    const handleCatalogUpdated = (event: Event) => {
-      const customEvent = event as CustomEvent<{ client: GameClient; catalogVersion: string; snapshot: CatalogSnapshot }>;
-      if (customEvent.detail?.client === client) {
-        setToast({
-          tone: 'success',
-          message: `官方数据包已静默升级至「${customEvent.detail.catalogVersion}」，刷新页面即可应用最新数据。`,
-        });
-      }
-    };
-    window.addEventListener('jx3-catalog-updated', handleCatalogUpdated);
-    return () => window.removeEventListener('jx3-catalog-updated', handleCatalogUpdated);
-  }, [client]);
-
-  useEffect(() => {
-    let cancelled = false;
-    let cancelIndexing: () => void = () => undefined;
-    const initialize = async () => {
-      try {
-        const initialClient = client;
-        const [embedded, override] = await Promise.all([
-          loadCatalogSnapshot(initialClient),
-          loadCatalogOverride(initialClient).catch(() => null),
-        ]);
-        if (cancelled) return;
-        const selection = selectCatalogSnapshot(embedded, override);
-        setEmbeddedSnapshot(embedded);
-        setActiveSnapshot(selection.snapshot);
-        const { workspace: restoredWorkspace, persistenceEnabled: isPersistent } = handleWorkspaceInitialization(
-          selection.snapshot.catalogVersion,
-          (notif) => setToast(notif),
-          initialClient,
-        );
-        setWorkspace(selection.usedOverride
-          ? { ...restoredWorkspace, catalogVersion: selection.snapshot.catalogVersion, updatedAt: new Date().toISOString() }
-          : restoredWorkspace);
-        setPersistenceEnabled(isPersistent);
-        setHydrated(true);
-
-        const markIndexed = () => {
-          if (!cancelled) setCatalogIndexed(true);
-        };
-        if (typeof window.requestIdleCallback === 'function') {
-          const idle = window.requestIdleCallback(markIndexed, { timeout: 150 });
-          cancelIndexing = () => window.cancelIdleCallback(idle);
-        } else {
-          const idle = window.setTimeout(markIndexed, 0);
-          cancelIndexing = () => window.clearTimeout(idle);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          // On catalog initialization failure, DO NOT enable persistence to prevent wiping user's localStorage
-          setPersistenceEnabled(false);
-          setHydrated(true);
-          setToast({ tone: 'error', message: `初始化加载失败：${error instanceof Error ? error.message : String(error)}。已启用只读保护，未覆盖本地存储。` });
-        }
-      }
-    };
-    void initialize();
-    return () => {
-      cancelled = true;
-      cancelIndexing();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const activeCatalogItems = useMemo(() => (catalogIndexed ? buildCatalogItems(activeSnapshot) : []), [activeSnapshot, catalogIndexed]);
-
-  useEffect(() => {
-    if (!hydrated || !persistenceEnabled) return;
-    const timer = window.setTimeout(() => {
-      executeDebouncedSave(workspace, persistenceEnabled, hydrated, (notif) => setToast(notif), client);
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [workspace, hydrated, persistenceEnabled, client]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
-  useEffect(() => {
-    if (!dialog) return;
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const frame = window.requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>('.modal-card [autofocus]')
-        ?? document.querySelector<HTMLElement>('.modal-card');
-      target?.focus();
-    });
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setDialog(null);
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const modal = document.querySelector<HTMLElement>('.modal-card');
-      const focusable = modal ? [...modal.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])')] : [];
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', handleKeyDown);
-      previous?.focus();
-    };
-  }, [dialog]);
-
-  const stateMap = useMemo(() => stateMapFromWorkspace(workspace), [workspace]);
-  const customOverrides = useMemo(() => new Set(workspace.customOverrides), [workspace.customOverrides]);
-  const catalogIdSet = useMemo(() => new Set(activeCatalogItems.map((item) => item.id)), [activeCatalogItems]);
-  const protectedSeedSet = useMemo(() => new Set(DEFAULT_PROTECTED_ITEMS.map(normalizeItemName)), []);
-
-  const allItems = useMemo<ViewItem[]>(() => {
-    const byId = new Map<string, ViewItem>();
-    for (const item of activeCatalogItems) {
-      byId.set(item.id, {
-        ...item,
-        isCustom: false,
-        customOverride: customOverrides.has(item.id),
-        systemSeed: protectedSeedSet.has(item.id),
-        historical: false,
-      });
-    }
-    for (const custom of workspace.customItems) {
-      const existing = byId.get(custom.id);
-      if (existing) {
-        byId.set(custom.id, {
-          ...existing,
-          category: custom.category ?? existing.category,
-          isCustom: true,
-          customOverride: true,
-        });
-      } else {
-        byId.set(custom.id, {
-          id: custom.id,
-          name: custom.name,
-          category: custom.category ?? 'other',
-          subtype: custom.note ?? '自定义物品',
-          sources: [],
-          isCustom: true,
-          customOverride: true,
-          systemSeed: protectedSeedSet.has(custom.id),
-          historical: false,
-        });
-      }
-    }
-    for (const [id, state] of stateMap) {
-      if (!byId.has(id) && (state.skipLoot || state.autoSell || state.protect)) {
-        byId.set(id, {
-          id,
-          name: id,
-          category: 'unknown',
-          subtype: '历史状态（已从当前目录移除）',
-          sources: [],
-          isCustom: false,
-          customOverride: false,
-          systemSeed: false,
-          historical: true,
-        });
-      }
-    }
-    return [...byId.values()];
-  }, [activeCatalogItems, customOverrides, protectedSeedSet, stateMap, workspace.customItems]);
-
-  const selectedMaps = useMemo(() => new Set(workspace.selectedMapIds), [workspace.selectedMapIds]);
-  const selectedBosses = useMemo(() => new Set(workspace.selectedBossKeys), [workspace.selectedBossKeys]);
-  const hasScope = selectedMaps.size > 0 || selectedBosses.size > 0;
-  const hasDungeonScope = useMemo(() => [...selectedMaps].some((id) => id !== CUSTOM_SCOPE_ID) || selectedBosses.size > 0, [selectedMaps, selectedBosses]);
-
-  const levelGroups = useMemo<ScopeLevelGroup[]>(() => {
-    const query = scopeQuery.trim();
-    return groupMapsByLevel(activeSnapshot.maps, client)
-      .map((levelGroup) => {
-        const levelMatches = !query
-          || levelGroup.label.includes(query)
-          || levelGroup.name.includes(query)
-          || levelGroup.expansions.some((expansion) => expansion.includes(query));
-        const difficultyGroups = groupMapsByDifficulty(levelGroup.maps)
-          .map((difficultyGroup) => {
-            const difficultyMatches = !query
-              || levelMatches
-              || difficultyGroup.label.includes(query)
-              || difficultyGroup.name.includes(query)
-              || difficultyGroup.difficulties.some((difficulty) => difficulty.includes(query));
-            const maps = difficultyGroup.maps.filter((map) => difficultyMatches
-              || map.name.includes(query)
-              || map.difficulty.includes(query)
-              || map.bossNames.some((boss) => boss.includes(query)));
-            return { ...difficultyGroup, maps };
-          })
-          .filter((difficultyGroup) => difficultyGroup.maps.length > 0);
-        return { ...levelGroup, maps: difficultyGroups.flatMap((group) => group.maps), difficultyGroups, levelMatches };
-      })
-      .filter((group) => {
-        if (!query) return true;
-        return group.maps.length > 0 || group.levelMatches;
-      });
-  }, [activeSnapshot.maps, client, scopeQuery]);
-
-  const customCount = useMemo(() => {
-    return allItems.filter((item) => item.isCustom || item.customOverride || item.historical).length;
-  }, [allItems]);
-
-  const currentSeasonProtection = useMemo(
-    () => buildCurrentSeasonProtection(activeSnapshot.maps, activeCatalogItems, client, selectedMaps, selectedBosses),
-    [activeSnapshot.maps, activeCatalogItems, client, selectedMaps, selectedBosses],
-  );
-
-  const sourceMatchesRawSelectedMaps = (item: ViewItem): boolean => {
-    return item.sources.some((source) => selectedMaps.has(source.mapId) || selectedBosses.has(`${source.mapId}:${encodeURIComponent(source.bossName)}`));
-  };
-
-  const sourceMatchesExportScope = (item: ViewItem): boolean => {
-    const isCustomItem = Boolean(item.isCustom || item.customOverride || item.historical);
-    if (!hasScope) return isCustomItem;
-    const matchesCustom = selectedMaps.has(CUSTOM_SCOPE_ID) && isCustomItem;
-    if (matchesCustom) return true;
-    if (!sourceMatchesRawSelectedMaps(item)) return false;
-    return !isProtectedByUncheckedCurrentSeason(item, currentSeasonProtection);
-  };
-
-  const sourceMatchesViewScope = (item: ViewItem): boolean => {
-    const isCustomItem = Boolean(item.isCustom || item.customOverride || item.historical);
-    if (focusedScope.type === 'custom') {
-      return isCustomItem;
-    }
-    if (focusedScope.type === 'level') {
-      const levelMapSet = new Set(focusedScope.mapIds);
-      return item.sources.some((source) => levelMapSet.has(source.mapId));
-    }
-    if (focusedScope.type === 'difficulty') {
-      const diffMapSet = new Set(focusedScope.mapIds);
-      return item.sources.some((source) => diffMapSet.has(source.mapId));
-    }
-    if (focusedScope.type === 'map') {
-      return item.sources.some((source) => source.mapId === focusedScope.mapId);
-    }
-    if (focusedScope.type === 'boss') {
-      return item.sources.some((source) => source.mapId === focusedScope.mapId && source.bossName === focusedScope.bossName);
-    }
-    return sourceMatchesExportScope(item);
-  };
-
-  const hasScopeInView = focusedScope.type !== 'all' || hasDungeonScope;
-
-  const availableCategories = useMemo(() => {
-    const counts = Object.fromEntries(CATEGORY_ORDER.map((category) => [category, 0])) as Record<ItemCategory, number>;
-    for (const item of allItems) {
-      if (!sourceMatchesViewScope(item)) continue;
-      counts[item.category] += 1;
-    }
-    return CATEGORY_ORDER.filter((category) => counts[category] > 0);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allItems, hasScope, selectedMaps, selectedBosses, focusedScope, currentSeasonProtection]);
-
-  const scopedItems = useMemo(() => {
-    return allItems.filter((item) => sourceMatchesViewScope(item));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allItems, hasScope, selectedMaps, selectedBosses, focusedScope, currentSeasonProtection]);
-
-  const scopeStats = useMemo(() => {
-    let skipLoot = 0;
-    let autoSell = 0;
-    let protect = 0;
-    let sourceLinks = 0;
-    let repeatedNames = 0;
-    for (const item of scopedItems) {
-      const state = stateMap.get(item.id);
-      if (state?.skipLoot) skipLoot += 1;
-      if (state?.autoSell) autoSell += 1;
-      if (state?.protect) protect += 1;
-      sourceLinks += item.sources.length;
-      if (item.sources.length > 1) repeatedNames += 1;
-    }
-    return { skipLoot, autoSell, protect, sourceLinks, repeatedNames };
-  }, [scopedItems, stateMap]);
-
   const skipZeroPriceAutoSell = Boolean(workspace.ui?.skipZeroPriceAutoSell);
-  const hasZeroPriceCatalogItems = useMemo(
-    () => activeCatalogItems.some((item) => item.hasZeroPriceVariant),
-    [activeCatalogItems],
-  );
-  const zeroPriceActiveCount = useMemo(() => {
-    if (!hasZeroPriceCatalogItems) return 0;
-    let count = 0;
-    for (const item of scopedItems) {
-      const state = stateMap.get(item.id);
-      if (!state) continue;
-      const isCustomPriority = Boolean(item.isCustom || item.customOverride || customOverrides.has(item.id) || item.historical);
-      if (shouldSkipZeroPriceAutoSell(item, state, true, isCustomPriority)) {
-        count += 1;
-      }
-    }
-    return count;
-  }, [hasZeroPriceCatalogItems, scopedItems, stateMap, customOverrides]);
 
   const toggleSkipZeroPriceAutoSell = () => {
     const nextEnabled = !skipZeroPriceAutoSell;
@@ -542,27 +247,6 @@ export function LootForgeApp() {
         : '已关闭「避开 0 金/单刷装备」：含 0 金版装备将恢复按当前策略正常导出。',
     });
   };
-
-  const drawerItems = useMemo(() => {
-    if (!expandedCategory) return [];
-    const query = drawerQuery.trim().normalize('NFC');
-    const filtered = allItems.filter((item) => {
-      if (item.category !== expandedCategory) return false;
-      if (!sourceMatchesViewScope(item)) return false;
-      if (query && !item.name.normalize('NFC').includes(query) && !item.sources.some((source) => `${source.expansion}${source.mapName}${source.bossName}`.includes(query))) return false;
-      const state = cloneState(stateMap.get(item.id));
-      if (drawerStateView === 'configured' && !state.skipLoot && !state.autoSell && !state.protect) return false;
-      if (drawerStateView === 'unconfigured' && (state.skipLoot || state.autoSell || state.protect)) return false;
-      if (drawerStateView === 'protected' && !state.protect) return false;
-      return true;
-    });
-    return applyDrawerSort(filtered, drawerSort);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expandedCategory, drawerQuery, drawerStateView, allItems, stateMap, hasScope, selectedMaps, selectedBosses, focusedScope, drawerSort, currentSeasonProtection]);
-
-  const drawerTotalPages = Math.max(1, Math.ceil(drawerItems.length / DRAWER_PAGE_SIZE));
-  const currentDrawerPage = Math.min(drawerPage, drawerTotalPages);
-  const visibleDrawerItems = drawerItems.slice((currentDrawerPage - 1) * DRAWER_PAGE_SIZE, currentDrawerPage * DRAWER_PAGE_SIZE);
 
   const handleDrawerSortChange = (key: DrawerSortKey) => {
     setDrawerSort((current) => nextDrawerSort(current, key));
@@ -626,7 +310,7 @@ export function LootForgeApp() {
   };
 
   const toggleBoss = (mapId: number, bossName: string, mapBossNames?: string[]) => {
-    const key = `${mapId}:${encodeURIComponent(bossName)}`;
+    const key = sourceKey(mapId, bossName);
     setWorkspace((current) => {
       const isMapSelected = current.selectedMapIds.includes(mapId);
       const bosses = new Set(current.selectedBossKeys);
@@ -636,7 +320,7 @@ export function LootForgeApp() {
         const mapBosses = mapBossNames ?? activeSnapshot.maps.find((m) => m.mapId === mapId)?.bossNames ?? [];
         for (const b of mapBosses) {
           if (b !== bossName) {
-            bosses.add(`${mapId}:${encodeURIComponent(b)}`);
+            bosses.add(sourceKey(mapId, b));
           }
         }
         bosses.delete(key);
@@ -666,7 +350,7 @@ export function LootForgeApp() {
       const selected = new Set(current.selectedMapIds);
       const bosses = new Set(current.selectedBossKeys);
       const allSelected = maps.length > 0 && maps.every((map) => selected.has(map.mapId)
-        || (map.bossNames.length > 0 && map.bossNames.every((boss) => bosses.has(`${map.mapId}:${encodeURIComponent(boss)}`))));
+        || (map.bossNames.length > 0 && map.bossNames.every((boss) => bosses.has(sourceKey(map.mapId, boss)))));
       for (const map of maps) {
         if (allSelected) selected.delete(map.mapId);
         else selected.add(map.mapId);
@@ -680,36 +364,6 @@ export function LootForgeApp() {
       };
     });
   };
-
-  const currentScopeLabel = useMemo(() => {
-    if (focusedScope.type === 'custom') return '✨ 用户自定义物品';
-    if (focusedScope.type === 'level') {
-      const eraPart = focusedScope.eraName ? `${focusedScope.eraName} · ` : '';
-      return `『${focusedScope.name}』${focusedScope.level !== null ? ` (${eraPart}Lv.${focusedScope.level})` : ''}`;
-    }
-    if (focusedScope.type === 'difficulty') return `『${focusedScope.levelName}』· ${focusedScope.label}`;
-    if (focusedScope.type === 'map') return `${focusedScope.name} (${focusedScope.difficulty})`;
-    if (focusedScope.type === 'boss') return `${focusedScope.mapName} · ${focusedScope.bossName}`;
-    if (!hasScope) return '尚未选择范围';
-    const parts: string[] = [];
-    if (selectedMaps.has(CUSTOM_SCOPE_ID)) parts.push('✨ 用户自定义');
-    const officialMaps = [...selectedMaps].filter((id) => id !== CUSTOM_SCOPE_ID);
-    if (officialMaps.length > 0) parts.push(`${officialMaps.length} 个副本`);
-    if (selectedBosses.size > 0) parts.push(`${selectedBosses.size} 个 Boss`);
-    if (parts.length === 0) return '尚未选择范围';
-    return parts.join(' + ');
-  }, [focusedScope, hasScope, selectedBosses.size, selectedMaps]);
-
-  const isCurrentScopeChecked = useMemo(() => {
-    if (focusedScope.type === 'all') return true;
-    if (focusedScope.type === 'custom') return selectedMaps.has(CUSTOM_SCOPE_ID);
-    if (focusedScope.type === 'level' || focusedScope.type === 'difficulty') {
-      return focusedScope.mapIds.length > 0 && focusedScope.mapIds.every((id) => selectedMaps.has(id));
-    }
-    if (focusedScope.type === 'map') return selectedMaps.has(focusedScope.mapId);
-    if (focusedScope.type === 'boss') return selectedBosses.has(`${focusedScope.mapId}:${encodeURIComponent(focusedScope.bossName)}`) || selectedMaps.has(focusedScope.mapId);
-    return false;
-  }, [focusedScope, selectedMaps, selectedBosses]);
 
   const checkCurrentFocusedScope = () => {
     if (focusedScope.type === 'all') return;
@@ -733,7 +387,7 @@ export function LootForgeApp() {
       return;
     }
     if (focusedScope.type === 'boss') {
-      if (!selectedBosses.has(`${focusedScope.mapId}:${encodeURIComponent(focusedScope.bossName)}`) && !selectedMaps.has(focusedScope.mapId)) {
+      if (!selectedBosses.has(sourceKey(focusedScope.mapId, focusedScope.bossName)) && !selectedMaps.has(focusedScope.mapId)) {
         toggleBoss(focusedScope.mapId, focusedScope.bossName);
       }
       setToast({ tone: 'success', message: `已勾选【${focusedScope.bossName}】用于导出` });
@@ -804,49 +458,11 @@ export function LootForgeApp() {
     }
   };
 
-  const categoryWorkbenchSummaries = useMemo(() => {
-    const summaryMap = new Map<ItemCategory, {
-      category: ItemCategory;
-      total: number;
-      skipLootCount: number;
-      autoSellCount: number;
-      protectCount: number;
-      noneCount: number;
-    }>();
-
-    for (const cat of availableCategories) {
-      summaryMap.set(cat, {
-        category: cat,
-        total: 0,
-        skipLootCount: 0,
-        autoSellCount: 0,
-        protectCount: 0,
-        noneCount: 0,
-      });
-    }
-
-    for (const item of allItems) {
-      if (!sourceMatchesViewScope(item)) continue;
-      const entry = summaryMap.get(item.category);
-      if (!entry) continue;
-      entry.total += 1;
-      const state = stateMap.get(item.id);
-      if (state?.skipLoot) entry.skipLootCount += 1;
-      if (state?.autoSell) entry.autoSellCount += 1;
-      else if (state?.protect) entry.protectCount += 1;
-      else entry.noneCount += 1;
-    }
-
-    return availableCategories.map((cat) => summaryMap.get(cat)!).filter((s) => s && s.total > 0);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allItems, availableCategories, hasScope, selectedMaps, selectedBosses, stateMap, focusedScope, currentSeasonProtection]);
-
   const applyCategoryDirectAction = (category: ItemCategory, action: BatchActionType) => {
-    const scopedCategoryOfficial = allItems.filter((item) => (
+    const scopedCategoryOfficial = scopedItems.filter((item) => (
       item.category === category
       && !item.customOverride
       && !item.historical
-      && sourceMatchesViewScope(item)
     ));
     const rules = createCategoryActionRules(category, action);
     const preview = previewBulkRules(scopedCategoryOfficial, stateMap, customOverrides, rules);
@@ -869,7 +485,7 @@ export function LootForgeApp() {
   const handleWizardComplete = (result: WizardBuildResult, autoExport: boolean) => {
     setUndoWorkspace(workspace);
     setWorkspace(result.workspace);
-    setFocusedScope({ type: 'all' });
+    resetFocusedScope();
     setExpandedCategory(null);
     setDialog(null);
 
@@ -905,8 +521,8 @@ export function LootForgeApp() {
     });
   };
 
-  const applyScopePreset = (kind: 'farming' | 'clear' | 'lowerLevels') => {
-    if (!hasScopeInView && kind !== 'lowerLevels') {
+  const applyScopePreset = (kind: 'farming' | 'clear') => {
+    if (!hasScopeInView) {
       setToast({ tone: 'warning', message: '请先在左侧选择要配置的副本或版本范围。' });
       return;
     }
@@ -916,25 +532,11 @@ export function LootForgeApp() {
       || ((focusedScope.type === 'map' || focusedScope.type === 'boss') && currentSeasonProtection.currentSeasonMapIds.has(focusedScope.mapId))
     );
 
-    const scopedAllOfficial = allItems.filter((item) => (
+    const scopedAllOfficial = scopedItems.filter((item) => (
       !item.customOverride
       && !item.historical
-      && sourceMatchesViewScope(item)
       && (kind !== 'farming' || isFocusedInsideCurrentSeason || !isProtectedByUncheckedCurrentSeason(item, currentSeasonProtection))
     ));
-
-    if (kind === 'lowerLevels') {
-      const officialEquipment = allItems.filter((item) => item.category === 'equipment' && !item.customOverride && !item.historical);
-      const lowerLevelEquipment = getLegacyEquipment(officialEquipment, activeSnapshot.maps);
-      const preview = previewBulkRules(lowerLevelEquipment, stateMap, customOverrides, createEquipmentBulkRules('autoSell'));
-      if (preview.changes.length === 0) {
-        setToast({ tone: 'warning', message: '所有历史旧版本装备已处于自动出售状态。' });
-        return;
-      }
-      commitStateMap(applyChanges(stateMap, preview.changes));
-      setToast({ tone: 'success', message: `已将 ${preview.changes.length} 项历史旧版本装备设为自动出售，可随时撤销。` });
-      return;
-    }
 
     let rules: BulkRuleSet;
     let desc = '';
@@ -1014,7 +616,7 @@ export function LootForgeApp() {
 
   const createExportPayload = () => {
     const itemById = new Map(allItems.map((item) => [item.id, item]));
-    const exportItems = allItems.filter(sourceMatchesExportScope);
+    const exportItems = allItems.filter(matchesExportScope);
     const targetIdSet = new Set(exportItems.map((item) => item.id));
     let protectedSkippedCount = 0;
     let zeroPriceSkippedCount = 0;
@@ -1024,7 +626,7 @@ export function LootForgeApp() {
         if (targetIdSet.has(item.id)) continue;
         const isCustomItem = Boolean(item.isCustom || item.customOverride || item.historical);
         if (isCustomItem && selectedMaps.has(CUSTOM_SCOPE_ID)) continue;
-        if (!sourceMatchesRawSelectedMaps(item)) continue;
+        if (!matchesRawSelectedMaps(item)) continue;
         const state = stateMap.get(item.id);
         if (!state || (!state.skipLoot && !state.autoSell && !state.protect)) continue;
         if (isProtectedByUncheckedCurrentSeason(item, currentSeasonProtection)) {
@@ -1155,57 +757,12 @@ export function LootForgeApp() {
     }
   };
 
-  const activateCatalog = async (snapshot: CatalogSnapshot, message: string) => {
-    await saveCatalogOverride(client, snapshot);
-    setActiveSnapshot(snapshot);
-    setCatalogIndexed(true);
-    setWorkspace((current) => ({ ...current, catalogVersion: snapshot.catalogVersion, updatedAt: new Date().toISOString() }));
-    setDialog(null);
-    setToast({ tone: 'success', message });
-  };
-
-  const importDataPackFile = async (file: File) => {
+  const handleDataPackFile = async (file: File) => {
     try {
-      assertFileSizeWithinLimit(file, MAX_DATA_PACK_BYTES, '数据包');
-      const snapshot = await parseCatalogDataPack(await file.text(), client);
-      await activateCatalog(snapshot, `数据目录已更新到 ${snapshot.catalogVersion}。`);
-    } catch (error) {
-      setToast({ tone: 'error', message: error instanceof Error ? error.message : String(error) });
+      await importDataPackFile(file);
     } finally {
       if (dataPackInputRef.current) dataPackInputRef.current.value = '';
     }
-  };
-
-  const checkCatalogUpdate = async () => {
-    try {
-      if (window.location.protocol === 'file:') {
-        throw new Error('离线版默认不联网；请下载数据包后使用“导入数据包”。');
-      }
-      const manifestUrl = new URL(`./data/manifest.${client}.json`, window.location.href);
-      const manifestResponse = await fetch(manifestUrl, { cache: 'no-store' });
-      if (!manifestResponse.ok) throw new Error(`更新清单请求失败（HTTP ${manifestResponse.status}）。`);
-      const manifest = await manifestResponse.json() as { contentHash?: string; catalogVersion?: string; snapshotUrl?: string };
-      if (manifest.contentHash === activeSnapshot.contentHash) {
-        setToast({ tone: 'success', message: '当前已经是最新数据目录。' });
-        return;
-      }
-      if (!manifest.snapshotUrl || !window.confirm(`发现数据目录 ${manifest.catalogVersion ?? '新版本'}，现在下载并校验吗？`)) return;
-      const snapshotResponse = await fetch(new URL(manifest.snapshotUrl, manifestUrl), { cache: 'no-store' });
-      if (!snapshotResponse.ok) throw new Error(`数据包请求失败（HTTP ${snapshotResponse.status}）。`);
-      const snapshot = await parseCatalogDataPack(await snapshotResponse.text(), client);
-      await activateCatalog(snapshot, `数据目录已更新到 ${snapshot.catalogVersion}。`);
-    } catch (error) {
-      setToast({ tone: 'warning', message: error instanceof Error ? error.message : String(error) });
-    }
-  };
-
-  const restoreEmbeddedCatalog = async () => {
-    if (!embeddedSnapshot) return;
-    await clearCatalogOverride(client);
-    setActiveSnapshot(embeddedSnapshot);
-    setCatalogIndexed(true);
-    setWorkspace((current) => ({ ...current, catalogVersion: embeddedSnapshot.catalogVersion, updatedAt: new Date().toISOString() }));
-    setToast({ tone: 'success', message: '已恢复随离线包附带的数据目录。' });
   };
 
   const doResetWorkspace = () => {
@@ -1220,7 +777,7 @@ export function LootForgeApp() {
     <main className="app-shell">
       <input ref={configInputRef} hidden type="file" accept=".us.jx3dat" onChange={(event) => event.target.files?.[0] && void handleConfigFile(event.target.files[0])} />
       <input ref={backupInputRef} hidden type="file" accept="application/json,.json" onChange={(event) => event.target.files?.[0] && void importBackupFile(event.target.files[0])} />
-      <input ref={dataPackInputRef} hidden type="file" accept="application/json,.json" onChange={(event) => event.target.files?.[0] && void importDataPackFile(event.target.files[0])} />
+      <input ref={dataPackInputRef} hidden type="file" accept="application/json,.json" onChange={(event) => event.target.files?.[0] && void handleDataPackFile(event.target.files[0])} />
 
       <TopBar
         client={client}
@@ -1254,7 +811,7 @@ export function LootForgeApp() {
               type="button"
               className="button ghost compact wizard-trigger-btn"
               disabled={!catalogIndexed}
-              title="回答 3 步问题，一键生成适合当前版本的掉落与出售配置"
+              title="回答 5 步问题，一键生成适合当前版本的掉落与出售配置"
               onClick={() => setDialog('wizard')}
             >
               🪄 配置向导
@@ -1298,7 +855,7 @@ export function LootForgeApp() {
                   selectedBossKeys: [],
                   updatedAt: new Date().toISOString(),
                 }));
-                setFocusedScope({ type: 'all' });
+                resetFocusedScope();
               }}
             >
               清除范围
@@ -1369,7 +926,7 @@ export function LootForgeApp() {
                       ✓ 勾选本项用于导出
                     </button>
                   )}
-                  <button type="button" className="button ghost compact exit-focus-btn" onClick={() => setFocusedScope({ type: 'all' })} title="退出单选聚焦模式，查看所有勾选的副本">
+                  <button type="button" className="button ghost compact exit-focus-btn" onClick={resetFocusedScope} title="退出单选聚焦模式，查看所有勾选的副本">
                     ✕ 查看全部范围
                   </button>
                 </div>
@@ -1379,13 +936,7 @@ export function LootForgeApp() {
             <div className="section-heading workbench-heading">
               <div className="workbench-heading-content">
                 <span className="eyebrow">CATEGORY STRATEGY</span>
-                <h2>
-                  {focusedScope.type !== 'all'
-                    ? `专属策略直选 · ${currentScopeLabel}`
-                    : hasScope
-                      ? `已选范围 · 分类策略直选（已选 ${selectedMaps.size} 个副本）`
-                      : '分类策略直选'}
-                </h2>
+                <h2>{workbenchHeadingTitle}</h2>
                 <p>
                   {focusedScope.type !== 'all' ? (
                     <>正在单独定制本范围策略，已配置规则全局自动保存；勾选左侧方框即可加入导出名单。</>
@@ -1441,7 +992,7 @@ export function LootForgeApp() {
                     className="button primary empty-quick-btn"
                     disabled={!catalogIndexed}
                     onClick={() => setDialog('wizard')}
-                    title="回答 3 步问题，一键生成适合当前版本的掉落与出售配置"
+                    title="回答 5 步问题，一键生成适合当前版本的掉落与出售配置"
                   >
                     🪄 启动配置向导（推荐）
                   </button>
